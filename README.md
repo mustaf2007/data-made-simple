@@ -1,0 +1,78 @@
+# Data Made Simple
+
+**Data Made Simple** is a Streamlit-based data intelligence workspace for uploading, exploring, cleaning, analyzing, modeling and reporting on CSV and Excel datasets.
+
+## Run locally
+
+```bash
+python -m venv .venv
+# Windows: .venv\\Scripts\\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+## Current capabilities
+
+- CSV and Excel upload and preview
+- Dataset profiling, missing-value and duplicate checks
+- Deterministic descriptive analysis, missingness, duplicates and correlations
+- Interactive Plotly visualizations
+- Regression and classification using scikit-learn with holdout evaluation
+- Exploratory linear-trend time-series baseline with CSV export (not a validated production forecasting model)
+- Predictions using fitted models
+- Optional Abacus AI chat completion integration
+- Markdown, Excel and PDF report exports
+- Local SQLite metadata and query history
+- Optional Supabase email/password authentication, PostgreSQL metadata, private Storage and role-based administration
+
+## Optional integrations
+
+### Abacus AI
+
+Set `ABACUSAI_API_KEY` in the environment or Streamlit Community Cloud Secrets. Never commit credentials. The assistant sends a compact dataset profile and a small sample, not the entire file. Do not include confidential or personal data unless your deployment and provider arrangements permit it.
+
+### Supabase
+
+1. Create a Supabase project.
+2. Run `supabase/schema.sql` in its SQL Editor.
+3. Configure email verification and redirect URLs in Supabase Auth.
+4. Add `SUPABASE_URL` and `SUPABASE_ANON_KEY` to Streamlit Community Cloud Secrets (or `.streamlit/secrets.toml` locally).
+5. Optionally add `ABACUSAI_API_KEY` for AI functionality.
+6. Register through the app.
+7. Promote the first administrator in Supabase SQL Editor:
+
+   ```sql
+   update public.profiles set role = 'ADMIN' where id = '<auth-user-uuid>';
+   ```
+
+Use only the Supabase anon/publishable key in app secrets. Never expose the `service_role` key in the app or repository. Keep Row Level Security enabled and review policies before production use.
+
+## Deploy to Streamlit Community Cloud
+
+1. Publish this project to a GitHub repository (suggested repository name: `data-made-simple`).
+2. In Streamlit Community Cloud, create a new app and select that repository, branch and `app.py`.
+3. Add required secrets in the app settings. Supabase credentials are needed only if using the cloud backend; the Abacus key is optional.
+4. Deploy and verify authentication, uploads, analysis and downloads in the live environment.
+
+## Important scope and verification notes
+
+This is a Streamlit migration and managed-backend adaptation, not a byte-for-byte port of the original Next.js application. The original project used NextAuth, Prisma/PostgreSQL, cloud object storage and Next.js API routes. This build does not yet provide complete parity for every original workflow.
+
+The Supabase integration has not been connected to a real Supabase project in this environment. Live authentication, database permissions, Storage policies and deployment therefore remain unverified. The current implementation also does not yet restore cloud datasets into a fresh app session, provide signed download links, or implement complete saved-dashboard and report CRUD screens. Streamlit session state is not a substitute for a persistent browser authentication layer.
+
+The original project's ML page used simulated metrics and predictions; this migration replaces those with fitted scikit-learn models and holdout metrics. The exploratory forecasting baseline is not a validated production time-series model.
+
+## Tests
+
+```bash
+pytest -q
+```
+
+## Interface design
+
+The interface uses a sidebar workspace, DM Sans body typography, Plus Jakarta Sans display typography, a restrained light theme and Streamlit-native components. Streamlit does not directly reproduce the original React component system, theme provider or animation primitives.
+
+## Continuous integration
+
+GitHub Actions runs Python compilation and the automated test suite on pushes to `main`/`master` and on pull requests. The workflow is defined in `.github/workflows/tests.yml`.
