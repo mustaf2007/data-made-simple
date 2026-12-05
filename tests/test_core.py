@@ -534,7 +534,7 @@ def test_chronological_order_investigation_classifies_irregular_order_and_preser
     df = pd.DataFrame({
         "Date": ["2024-01-03", None, "2024-01-02", "2024-01-04",
                  "not-a-date", "2024-01-01", None],
-        "Value": [3, None, 2, 4, 5, 1, None],
+        "Value": [3, 20, 2, 4, 5, 1, None],
     }, index=[10, 11, 12, 13, 14, 15, 16])
     before = df.copy(deep=True)
     result = run_analysis(
