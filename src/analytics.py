@@ -175,11 +175,28 @@ def _anomaly_investigation(df, limit=20):
             "_existing": pd.to_numeric(work[return_col], errors="coerce"),
             "_pos": range(len(work)),
         }).dropna(subset=["_date", "_price"]).sort_values(["_date", "_pos"])
-        returns = returns.drop_duplicates(subset=["_date"], keep="last")
+        # Multiple records on one date make the close-to-close interval
+        # ambiguous. Exclude every row on such dates rather than silently
+        # selecting an arbitrary first/last observation.
+        duplicate_date_mask = returns["_date"].duplicated(keep=False)
+        duplicate_date_rows_excluded = int(duplicate_date_mask.sum())
+        returns = returns.loc[~duplicate_date_mask].copy()
         returns["_calculated_pct"] = returns["_price"].pct_change() * 100
         returns.loc[returns["_price"].shift(1) <= 0, "_calculated_pct"] = float("nan")
         compare = returns.dropna(subset=["_calculated_pct", "_existing"]).copy()
-        if not compare.empty:
+        exclusion_note = (
+            f" Excluded {duplicate_date_rows_excluded} rows on duplicate dates because their return intervals are ambiguous."
+            if duplicate_date_rows_excluded else
+            " No rows were excluded for duplicate dates."
+        )
+        if compare.empty:
+            records.append({
+                "Finding": "Return validation", "Row": None, "Source index": "—", "Date": "",
+                "Column": return_col, "Value": "Insufficient comparable observations",
+                "Details": f"No comparable return observations remained after date/price validation.{exclusion_note}",
+                "Severity": "Informational",
+            })
+        else:
             pct_error = (compare["_existing"] - compare["_calculated_pct"]).abs()
             fraction_error = (compare["_existing"] * 100 - compare["_calculated_pct"]).abs()
             use_fraction = fraction_error.median() < pct_error.median()
