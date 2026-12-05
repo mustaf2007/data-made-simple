@@ -174,14 +174,14 @@ def _anomaly_investigation(df, limit=20):
             "_price": pd.to_numeric(work[price_col], errors="coerce"),
             "_existing": pd.to_numeric(work[return_col], errors="coerce"),
             "_pos": range(len(work)),
-        }).dropna(subset=["_date", "_price"]).sort_values(["_date", "_pos"])
-        # Multiple records on one date make the close-to-close interval
-        # ambiguous. Exclude every row on such dates rather than silently
-        # selecting an arbitrary first/last observation.
+        }).dropna(subset=["_date"]).sort_values(["_date", "_pos"])
+        # Detect duplicate dates before dropping missing prices: a second
+        # record on the same date still makes that date ambiguous, even when
+        # one of its price values is missing.
         duplicate_date_mask = returns["_date"].duplicated(keep=False)
         duplicate_date_rows_excluded = int(duplicate_date_mask.sum())
-        returns = returns.loc[~duplicate_date_mask].copy()
-        returns["_calculated_pct"] = returns["_price"].pct_change() * 100
+        returns = returns.loc[~duplicate_date_mask].dropna(subset=["_price"]).copy()
+        returns["_calculated_pct"] = returns["_price"].pct_change(fill_method=None) * 100
         returns.loc[returns["_price"].shift(1) <= 0, "_calculated_pct"] = float("nan")
         compare = returns.dropna(subset=["_calculated_pct", "_existing"]).copy()
         exclusion_note = (
