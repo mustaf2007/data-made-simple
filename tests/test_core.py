@@ -1,0 +1,45 @@
+import pandas as pd
+from src.data_engine import profile_dataset, clean_dataset
+from src.analytics import run_analysis
+from src.ml_engine import train_model, predict_one
+
+def sample():
+    return pd.DataFrame({"x":[1,2,3,4,5,6,7,8,9,10,11,12],
+                         "z":[2,4,6,8,10,12,14,16,18,20,22,24],
+                         "y":[3,5,7,9,11,13,15,17,19,21,23,25]})
+
+def test_profile_and_clean():
+    df = pd.DataFrame({"a":[1,1,None], "b":["x","x","y"]})
+    assert profile_dataset(df)["columns"].shape[0] == 2
+    assert len(clean_dataset(df, True, True)) == 1
+
+def test_missing_analysis():
+    result = run_analysis(pd.DataFrame({"a":[1,None,3]}), "show missing values")
+    assert "1 missing cells" in result["answer"]
+
+def test_train_and_predict():
+    df = sample()
+    outcome = train_model(df, "y", ["x","z"], "Linear Regression", .25)
+    assert set(outcome["metrics"]) == {"R²","MAE","RMSE"}
+    assert isinstance(predict_one(outcome, {"x":13, "z":26}), float)
+
+
+def test_classifier():
+    from src.ml_engine import train_classifier
+    df = pd.DataFrame({
+        "x": list(range(30)),
+        "z": [i % 5 for i in range(30)],
+        "group": ["low" if i < 15 else "high" for i in range(30)]
+    })
+    outcome = train_classifier(df, "group", ["x", "z"], "Random Forest Classifier", .25)
+    assert outcome["kind"] == "classification"
+    assert "Accuracy" in outcome["metrics"]
+    assert outcome["confusion"].shape == (2, 2)
+
+def test_forecast_series():
+    from src.ml_engine import forecast_series
+    dates = pd.date_range("2024-01-01", periods=12, freq="MS")
+    df = pd.DataFrame({"date": dates, "value": range(10, 22)})
+    result = forecast_series(df, "date", "value", 3)
+    assert len(result["forecast"]) == 3
+    assert result["forecast"]["Forecast"].iloc[-1] > result["forecast"]["Forecast"].iloc[0]
