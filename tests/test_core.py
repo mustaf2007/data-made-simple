@@ -329,3 +329,32 @@ def test_quality_report_does_not_iqr_flag_nonstationary_price_levels():
     checks = set(result["table"]["Check"])
     assert "IQR outliers in Price" not in checks
     assert "IQR outliers in Change" in checks
+
+
+
+def test_ohlc_quality_check_uses_raw_close_not_adjusted_close():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.date_range("2024-01-01", periods=3),
+        "Open": [100.0, 50.0, 51.0],
+        "High": [101.0, 51.0, 52.0],
+        "Low": [99.0, 49.0, 50.0],
+        "Close": [100.0, 50.5, 51.5],
+        "Adj Close": [50.0, 50.5, 51.5],
+    })
+    result = run_analysis(df, "show data quality report")
+    checks = result["table"].set_index("Check")
+    assert checks.loc["Close/Price outside High-Low range", "Result"] == 0
+
+
+def test_return_validation_skips_nonpositive_price_intervals():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.date_range("2024-01-01", periods=4),
+        "Close": [10.0, 0.0, 11.0, 12.1],
+        "% Return": [None, -100.0, None, 10.0],
+    })
+    result = run_analysis(df, "Detailed investigation and return validation")
+    validation = result["table"].query("Finding == 'Return validation'")
+    assert len(validation) == 1
+    assert "1 comparable rows" in validation.iloc[0]["Details"]
