@@ -145,13 +145,22 @@ def _anomaly_investigation(df, limit=20):
             compare["_error"] = fractional_error if use_fractional else pct_error
             compare["_existing_pct"] = compare["_existing"] * (100 if use_fractional else 1)
             compare["_scale"] = "existing return interpreted as fraction" if use_fractional else "existing return interpreted as percent"
-            worst = compare.nlargest(limit, "_error")
-            for _, item in worst.iterrows():
-                idx = item["_row"]
-                add("Return discrepancy", idx, return_col, item["_existing"],
-                    f"Calculated close-to-close return: {item['_calculated_pct']:.6g}%; "
-                    f"existing value interpreted as {item['_scale']}: {item['_existing_pct']:.6g}%; "
-                    f"absolute difference: {item['_error']:.6g} percentage points.")
+            mismatches = compare[compare["_error"] > 0.05]
+            if mismatches.empty:
+                records.append({
+                    "Finding": "Return validation", "Row index": "—", "Date": "",
+                    "Column": return_col, "Value": "No material mismatch",
+                    "Details": f"No differences above 0.05 percentage points across {len(compare)} comparable observations; {compare['_scale'].iloc[0]}.",
+                    "Severity": "Informational",
+                })
+            else:
+                worst = mismatches.nlargest(limit, "_error")
+                for _, item in worst.iterrows():
+                    idx = item["_row"]
+                    add("Return discrepancy", idx, return_col, item["_existing"],
+                        f"Calculated close-to-close return: {item['_calculated_pct']:.6g}%; "
+                        f"existing value interpreted as {item['_scale']}: {item['_existing_pct']:.6g}%; "
+                        f"absolute difference: {item['_error']:.6g} percentage points.", "High")
 
     result = pd.DataFrame(records, columns=[
         "Finding", "Row index", "Date", "Column", "Value", "Details", "Severity"
