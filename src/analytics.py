@@ -6,14 +6,28 @@ import plotly.express as px
 
 def _date_columns(df):
     """Use consistent date-column discovery across aggregate and row-level checks."""
-    return [
-        c for c in df.columns
-        if pd.api.types.is_datetime64_any_dtype(df[c])
-        or re.search(
-            r"(?i:(^|[^a-z])(?:date|datetime|timestamp|time)([^a-z]|$))|(?<=[a-z])(?:Date|Datetime|Timestamp|Time)(?=$|[^A-Za-z])",
-            str(c).strip(),
+    date_columns = []
+    for col in df.columns:
+        name = str(col).strip()
+        normalized = re.sub(r"([a-z])([A-Z])", r"\\1 \\2", name).lower()
+        # Duration/latency fields are not calendar dates, even when their
+        # labels end in "time" (e.g. Processing Time or Runtime).
+        duration_label = any(
+            term in normalized
+            for term in ("processing time", "runtime", "run time", "elapsed time",
+                         "duration", "response time", "execution time", "latency")
+        )
+        has_date_token = re.search(
+            r"(?i)(^|[^a-z])(date|datetime|timestamp)([^a-z]|$)", name
+        ) is not None or re.search(
+            r"(?<=[a-z])(Date|Datetime|Timestamp)(?=$|[^A-Za-z])", name
         ) is not None
-    ]
+        has_time_token = re.search(r"(?i)(^|[^a-z])time([^a-z]|$)", name) is not None
+        if (pd.api.types.is_datetime64_any_dtype(df[col])
+                or has_date_token
+                or (has_time_token and not duration_label)):
+            date_columns.append(col)
+    return date_columns
 
 
 def _primary_date_column(df):
