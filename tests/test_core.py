@@ -57,6 +57,21 @@ def test_load_csv_with_semicolon_delimiter():
     assert len(df) == 2
 
 
+
+def test_load_csv_preserves_completely_blank_source_records():
+    from io import BytesIO
+    from src.data_engine import load_dataset
+
+    upload = BytesIO(b"Date,Value\\n2024-01-02,2\\n\\n2024-01-01,1\\n")
+    upload.name = "with_blank_record.csv"
+    df = load_dataset(upload)
+
+    assert len(df) == 3
+    assert int(df.isna().all(axis=1).sum()) == 1
+    assert df.loc[0, "Date"] == pd.Timestamp("2024-01-02")
+    assert df.loc[2, "Date"] == pd.Timestamp("2024-01-01")
+
+
 def test_load_malformed_csv_reports_skipped_rows():
     from io import BytesIO
     from src.data_engine import load_dataset
