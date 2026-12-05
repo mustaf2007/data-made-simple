@@ -38,7 +38,6 @@ def _quality_report(df):
             rows.append({"Check": f"{col} calendar gaps", "Result": gaps,
                          "Details": "Intervals greater than one calendar day; weekends/holidays may explain them"})
 
-    lower_names = {str(c).lower(): c for c in df.columns}
     price_cols = [c for c in df.columns if any(t in str(c).lower() for t in ("price", "open", "high", "low"))]
     volume_cols = [c for c in df.columns if any(t in str(c).lower() for t in ("volume", "cvol"))]
     for col in price_cols + volume_cols:
@@ -46,16 +45,19 @@ def _quality_report(df):
         negative = int((values < 0).sum())
         rows.append({"Check": f"Negative values in {col}", "Result": negative,
                      "Details": "Potentially invalid for prices/volume; confirm the column's meaning"})
-    high_col = next((c for c in df.columns if str(c).lower() == "high"), None)
-    low_col = next((c for c in df.columns if str(c).lower() == "low"), None)
+    high_col = next((c for c in df.columns if str(c).strip().lower() == "high"), None)
+    low_col = next((c for c in df.columns if str(c).strip().lower() == "low"), None)
     if high_col is not None and low_col is not None:
         high = pd.to_numeric(df[high_col], errors="coerce")
         low = pd.to_numeric(df[low_col], errors="coerce")
         invalid_range = int((high.notna() & low.notna() & (high < low)).sum())
         rows.append({"Check": "High below Low", "Result": invalid_range,
                      "Details": "Rows where both values exist and High is less than Low"})
+        # Compare only unadjusted intraday fields with the raw High/Low range.
+        # Adjusted close is on a different price basis and can legitimately sit
+        # outside the unadjusted daily range after corporate-action adjustment.
         open_col = next((c for c in df.columns if str(c).strip().lower() == "open"), None)
-        close_col = next((c for c in df.columns if str(c).strip().lower() in {"close", "price", "adj close", "adj_close"}), None)
+        close_col = next((c for c in df.columns if str(c).strip().lower() in {"close", "price"}), None)
         for field_name, field_col in (("Open", open_col), ("Close/Price", close_col)):
             if field_col is None:
                 continue
@@ -64,7 +66,7 @@ def _quality_report(df):
             rows.append({
                 "Check": f"{field_name} outside High-Low range",
                 "Result": int(outside.sum()),
-                "Details": f"Rows where {field_name} is outside the observed High/Low interval; verify column definitions and adjusted-price basis",
+                "Details": f"Rows where {field_name} is outside the observed raw High/Low interval; adjusted-close fields are intentionally excluded",
             })
 
     # Raw price levels are non-stationary; avoid one full-history IQR fence.
@@ -84,7 +86,6 @@ def _quality_report(df):
                      "Details": "Values outside 1.5 × IQR fences; statistical flags, not confirmed errors"})
 
     return pd.DataFrame(rows)
-
 
 
 def _anomaly_investigation(df, limit=20):
@@ -123,18 +124,14 @@ def _anomaly_investigation(df, limit=20):
             "Severity": severity,
         })
 
-    # Empty records are not meaningful duplicates and should not inflate
-    # duplicate counts. Report their total separately with representative rows.
     empty_mask = df.isna().all(axis=1)
     empty_positions = [i for i, is_empty in enumerate(empty_mask.tolist()) if is_empty]
     if empty_positions:
-        shown = empty_positions[:limit]
-        for pos in shown:
+        for pos in empty_positions[:limit]:
             add("Completely empty row", pos, "Entire row", "All fields missing",
                 f"All {len(df.columns)} fields are missing. Total completely empty rows: {len(empty_positions)}. Excluded from exact-duplicate detection.",
                 "Review")
 
-    # Exact duplicates among rows containing at least one observed value.
     nonempty_positions = [i for i, is_empty in enumerate(empty_mask.tolist()) if not is_empty]
     if nonempty_positions:
         nonempty = df.iloc[nonempty_positions]
@@ -151,15 +148,12 @@ def _anomaly_investigation(df, limit=20):
                 detail += " Date is missing."
             add("Exact duplicate row", pos, "Entire row", "Duplicate", detail, "High")
 
-    # Negative volume is a direct integrity flag.
     if volume_col is not None:
         volume = pd.to_numeric(work[volume_col], errors="coerce")
         for pos in volume[volume < 0].index.tolist():
             add("Negative volume", pos, volume_col, volume.iloc[pos],
                 "Negative volume is unusual; verify the original source record.", "High")
 
-    # Do not rank raw price levels against a full-history median: price levels
-    # are non-stationary and can be affected by splits. Focus on daily moves.
     for col, category in ((change_col, "Extreme daily Change"), (return_col, "Extreme daily Return")):
         if col is None:
             continue
@@ -171,9 +165,9 @@ def _anomaly_investigation(df, limit=20):
                     f"Among the most extreme {direction} observations in this daily series; statistical screening flag, not a confirmed error. Verify against market/source context.",
                     "Review")
 
-    # Compare raw close-to-close returns with the supplied daily-return field.
-    # This is screening only: adjusted-price definitions and corporate actions
-    # may make raw and reported returns legitimately different.
+    # Compare reported daily returns with independently calculated returns.
+    # Non-positive prices cannot produce a conventional simple return, so
+    # exclude those intervals rather than presenting infinities as evidence.
     if date_col is not None and price_col is not None and return_col is not None:
         returns = pd.DataFrame({
             "_date": pd.to_datetime(work[date_col], errors="coerce"),
@@ -183,6 +177,7 @@ def _anomaly_investigation(df, limit=20):
         }).dropna(subset=["_date", "_price"]).sort_values(["_date", "_pos"])
         returns = returns.drop_duplicates(subset=["_date"], keep="last")
         returns["_calculated_pct"] = returns["_price"].pct_change() * 100
+        returns.loc[returns["_price"].shift(1) <= 0, "_calculated_pct"] = float("nan")
         compare = returns.dropna(subset=["_calculated_pct", "_existing"]).copy()
         if not compare.empty:
             pct_error = (compare["_existing"] - compare["_calculated_pct"]).abs()
@@ -196,7 +191,7 @@ def _anomaly_investigation(df, limit=20):
                 records.append({
                     "Finding": "Return validation", "Row": None, "Source index": "—", "Date": "",
                     "Column": return_col, "Value": "No material mismatch",
-                    "Details": f"No differences above 0.05 percentage points across {len(compare)} comparable rows; scale interpreted as {scale}. Raw-price screening only.",
+                    "Details": f"No differences above 0.05 percentage points across {len(compare)} comparable rows; scale interpreted as {scale}. Calculated from {price_col}; screening only.",
                     "Severity": "Informational",
                 })
             else:
@@ -224,7 +219,6 @@ def run_analysis(df, question):
     q = question.lower()
     numeric = df.select_dtypes("number")
 
-    # Specific row-level investigations must take priority over aggregate quality summaries.
     if _is_detailed_investigation_request(question):
         table = _anomaly_investigation(df)
         return {
@@ -238,7 +232,6 @@ def run_analysis(df, question):
             "chart": None,
         }
 
-    # Broad quality requests must be routed before individual missing-value requests.
     quality_terms = ["data quality", "quality check", "quality report", "investigate", "suspicious",
                      "outlier", "invalid date", "duplicate date", "high below low", "cleanliness"]
     if any(term in q for term in quality_terms):
@@ -246,7 +239,8 @@ def run_analysis(df, question):
         return {
             "answer": ("Data-quality checks completed on the active dataset. These are diagnostic flags, "
                        "not automatic corrections. Date gaps may reflect weekends or market holidays; "
-                       "IQR outliers require contextual review. The source dataframe was not modified."),
+                       "IQR outliers require contextual review. Raw High/Low consistency checks exclude adjusted-close fields. "
+                       "The source dataframe was not modified."),
             "table": table,
             "chart": None,
         }
