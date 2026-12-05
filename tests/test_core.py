@@ -485,3 +485,44 @@ def test_date_column_discovery_does_not_misclassify_duration_fields():
         "Event Timestamp", "Trading Date", "EventDate", "EventTime"
     ]
 
+
+
+def test_date_investigation_request_returns_dates_order_and_largest_gaps():
+    df = pd.DataFrame({
+        "Date": ["2024-01-01", "2024-01-02", "2024-01-10", "2024-01-05", None, "not-a-date"],
+        "Price": [10, 11, 15, 12, 13, 14],
+    })
+    before = df.copy(deep=True)
+    result = run_analysis(
+        df,
+        "Perform a complete date-quality investigation: valid, missing, invalid dates, "
+        "duplicates, earliest/latest, chronological order and five largest date gaps."
+    )
+
+    assert "Date investigation completed" in result["answer"]
+    table = result["table"].set_index("Metric")
+    assert table.loc["Total rows", "Result"] == 6
+    assert table.loc["Valid dates", "Result"] == 4
+    assert table.loc["Missing dates", "Result"] == 1
+    assert table.loc["Invalid dates", "Result"] == 1
+    assert table.loc["Unique valid dates", "Result"] == 4
+    assert table.loc["Duplicate date rows", "Result"] == 0
+    assert table.loc["Earliest date", "Result"] == "2024-01-01"
+    assert table.loc["Latest date", "Result"] == "2024-01-10"
+    assert table.loc["Chronological order", "Result"] == False
+    assert table.loc["Gap 1", "Result"] == "5 calendar days"
+    assert "2024-01-05 to 2024-01-10" in table.loc["Gap 1", "Details"]
+    pd.testing.assert_frame_equal(df, before)
+
+
+def test_date_investigation_prioritizes_observation_date_over_ingestion_timestamp():
+    df = pd.DataFrame({
+        "Ingestion Timestamp": ["2024-02-01", "2024-02-02", "2024-02-03"],
+        "Trading Date": ["2024-01-03", "2024-01-01", "2024-01-02"],
+        "Value": [1, 2, 3],
+    })
+    result = run_analysis(df, "Analyze dates, chronology and gaps")
+    table = result["table"].set_index("Metric")
+    assert table.loc["Selected observation date", "Result"] == "Trading Date"
+    assert table.loc["Chronological order", "Result"] == False
+
