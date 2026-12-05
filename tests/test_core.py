@@ -172,7 +172,7 @@ def test_detailed_anomaly_prompt_returns_row_level_evidence():
     assert "Extreme observation" in findings
     assert "Return discrepancy" in findings
     negative = result["table"].query("Finding == 'Negative volume'")
-    assert negative.iloc[0]["Row index"] == "1"
+    assert negative.iloc[0]["Row"] == 2
     assert negative.iloc[0]["Value"] == -5.0
     pd.testing.assert_frame_equal(df, before)
 
@@ -187,3 +187,39 @@ def test_detailed_investigation_route_precedes_aggregate_quality_summary():
     result = run_analysis(df, "Detailed investigation of anomalies and exact row values")
     assert "Detailed anomaly investigation completed" in result["answer"]
     assert "Negative volume" in set(result["table"]["Finding"])
+
+
+
+def test_financial_anomaly_report_excludes_cumulative_series_and_preserves_row_identity():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]),
+        "Price": [10.0, 11.0, 12.0, 13.0],
+        "CVol": [100.0, -2.0, 200.0, 300.0],
+        "Change": [0.0, 1.0, 1.0, 1.0],
+        "% Return": [None, 10.0, 9.09, 8.33],
+        "Cumulative Return %": [1.0, 100.0, 10000.0, 1000000.0],
+    }, index=[7, 7, 8, 8])
+    before = df.copy(deep=True)
+    result = run_analysis(df, "Conduct a detailed investigation of anomalies and exact row values")
+    table = result["table"]
+    assert "Cumulative Return %" not in set(table["Column"])
+    negative = table.query("Finding == 'Negative volume'")
+    assert len(negative) == 1
+    assert negative.iloc[0]["Row"] == 2
+    assert negative.iloc[0]["Source index"] == "7"
+    pd.testing.assert_frame_equal(df, before)
+
+
+def test_duplicate_evidence_includes_record_values_and_missing_date():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.to_datetime([None, None, "2024-01-01"]),
+        "Price": [None, None, 10.0],
+        "CVol": [5.0, 5.0, 10.0],
+    })
+    result = run_analysis(df, "Detailed investigation of anomalies and duplicate records")
+    duplicates = result["table"].query("Finding == 'Exact duplicate row'")
+    assert len(duplicates) == 2
+    assert "Full record" in duplicates.iloc[0]["Details"]
+    assert "Date is missing" in duplicates.iloc[0]["Details"]
