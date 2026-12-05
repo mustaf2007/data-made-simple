@@ -741,5 +741,5 @@ def test_verified_csv_export_rejects_zero_column_or_malformed_record_shape():
 
     source = pd.DataFrame({"A": [1, 2], "B": [None, None]})
     csv_bytes, check = export_dataset_csv(source)
-    assert csv_bytes.startswith(b"A,B")
+    assert csv_bytes.startswith(b'"A","B"')
     assert check["passed"] is True
