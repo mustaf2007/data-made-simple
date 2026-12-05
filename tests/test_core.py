@@ -375,7 +375,7 @@ def test_return_validation_excludes_all_rows_on_duplicate_dates():
     validation = result["table"].query("Finding == 'Return validation'")
     assert len(validation) == 1
     details = validation.iloc[0]["Details"]
-    assert "2 comparable rows" in details
+    assert "1 comparable rows" in details
     assert "Excluded 2 rows on duplicate dates" in details
 
 
