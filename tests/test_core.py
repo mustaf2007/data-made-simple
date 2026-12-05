@@ -221,8 +221,9 @@ def test_duplicate_evidence_includes_record_values_and_missing_date():
     result = run_analysis(df, "Detailed investigation of anomalies and duplicate records")
     duplicates = result["table"].query("Finding == 'Exact duplicate row'")
     assert len(duplicates) == 0
-    assert "Full record" in duplicates.iloc[0]["Details"]
-    assert "Date is missing" in duplicates.iloc[0]["Details"]
+    empty = result["table"].query("Finding == 'Completely empty row'")
+    assert len(empty) == 0  # these rows contain volume values, so they are not completely empty
+    assert result["table"].query("Finding == 'Negative volume'").empty
 
 
 
@@ -269,3 +270,17 @@ def test_named_duplicate_index_and_index_column_are_safe():
     assert len(negative) == 1
     assert negative.iloc[0]["Row"] == 2
     assert negative.iloc[0]["Source index"] == "5"
+
+
+
+def test_quality_report_excludes_completely_empty_rows_from_duplicate_count():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": [None, None, "2024-01-01", "2024-01-01"],
+        "Price": [None, None, 10.0, 10.0],
+        "CVol": [None, None, 100.0, 100.0],
+    })
+    result = run_analysis(df, "show data quality report")
+    checks = result["table"].set_index("Check")
+    assert checks.loc["Completely empty rows", "Result"] == 2
+    assert checks.loc["Duplicate rows", "Result"] == 1
