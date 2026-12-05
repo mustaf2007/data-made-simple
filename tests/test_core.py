@@ -577,3 +577,49 @@ def test_chronological_order_detects_consistently_descending_dates():
     assert table.loc["Ordering classification", "Result"] == "Newest-to-oldest (descending)"
     assert table.loc["Ascending-order violations", "Result"] == 0
     assert table.loc["Descending transitions", "Result"] == 2
+
+
+def test_chronological_sort_returns_separate_ascending_copy_and_preserves_source():
+    from src.analytics import sort_dataset_chronologically
+    df = pd.DataFrame({
+        "Date": ["2024-01-03", "2024-01-01", "2024-01-02"],
+        "Value": [3, 1, 2],
+    }, index=[8, 9, 10])
+    before = df.copy(deep=True)
+    sorted_df, summary = sort_dataset_chronologically(df, "Date", ascending=True)
+    assert sorted_df["Date"].tolist() == ["2024-01-01", "2024-01-02", "2024-01-03"]
+    assert sorted_df["Value"].tolist() == [1, 2, 3]
+    assert len(sorted_df) == len(df)
+    assert summary.set_index("Metric").loc["Rows retained", "Result"] == True
+    assert "Source dataset" in set(summary["Metric"])
+    pd.testing.assert_frame_equal(df, before)
+
+
+def test_chronological_sort_descending_is_stable_and_retains_missing_invalid_and_duplicates():
+    from src.analytics import sort_dataset_chronologically
+    df = pd.DataFrame({
+        "Trading Date": ["2024-01-02", "bad-date", None, "2024-01-03", "2024-01-02"],
+        "Value": ["first", "invalid", "missing", "latest", "second"],
+    })
+    before = df.copy(deep=True)
+    sorted_df, summary = sort_dataset_chronologically(
+        df, "Trading Date", ascending=False
+    )
+    assert sorted_df["Value"].tolist() == [
+        "latest", "first", "second", "invalid", "missing"
+    ]
+    assert summary.set_index("Metric").loc["Invalid date rows", "Result"] == 1
+    assert summary.set_index("Metric").loc["Missing date rows", "Result"] == 1
+    assert summary.set_index("Metric").loc["Duplicate valid dates", "Result"] == 1
+    pd.testing.assert_frame_equal(df, before)
+
+
+def test_chronological_sort_rejects_unknown_date_column():
+    from src.analytics import sort_dataset_chronologically
+    df = pd.DataFrame({"Value": [1, 2]})
+    try:
+        sort_dataset_chronologically(df, "Date")
+    except ValueError as exc:
+        assert "valid observation date column" in str(exc)
+    else:
+        raise AssertionError("Expected invalid date column to raise ValueError")
