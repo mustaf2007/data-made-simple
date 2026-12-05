@@ -10,9 +10,8 @@ def _date_columns(df):
         c for c in df.columns
         if pd.api.types.is_datetime64_any_dtype(df[c])
         or re.search(
-            r"(^|[^a-z])(date|datetime|timestamp|time)([^a-z]|$)|(?<=[a-z])(date|datetime|timestamp|time)(?=$|[^a-z])",
+            r"(?i:(^|[^a-z])(?:date|datetime|timestamp|time)([^a-z]|$))|(?<=[a-z])(?:Date|Datetime|Timestamp|Time)(?=$|[^A-Za-z])",
             str(c).strip(),
-            flags=re.IGNORECASE,
         ) is not None
     ]
 
