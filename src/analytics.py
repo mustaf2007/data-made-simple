@@ -372,8 +372,17 @@ def _is_date_investigation_request(question):
         "date investigation", "date analysis", "analyze the date column",
         "analyse the date column", "chronological order", "largest date gaps",
         "largest calendar gaps", "trading date gaps", "date gap analysis",
+        "analyze dates", "analyse dates", "check dates",
     )
-    return any(phrase in q for phrase in explicit_date_phrases)
+    if any(phrase in q for phrase in explicit_date_phrases):
+        return True
+    # Support compact date-focused prompts without capturing broad quality
+    # or detailed anomaly requests that happen to mention dates.
+    return (
+        ("date" in q or "dates" in q or "timestamp" in q or "trading date" in q)
+        and any(term in q for term in ("chronolog", "gap", "earliest", "latest"))
+        and not any(term in q for term in ("data quality", "quality", "anomal", "outlier"))
+    )
 
 
 def _is_detailed_investigation_request(question):
