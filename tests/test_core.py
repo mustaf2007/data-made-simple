@@ -93,3 +93,35 @@ def test_ai_assistant_local_dataset_columns(monkeypatch):
     answer = ask_abacus("sample.csv", df, "list the columns")
     assert "sales" in answer
     assert "region" in answer
+
+
+def test_normalize_decimal_comma_financial_columns():
+    from src.data_engine import normalize_dataframe_types
+    df = pd.DataFrame({
+        "Date": ["2024-01-01", "2024-01-02", "2024-01-03"],
+        "Price": ["12,50", "13,75", "14,00"],
+        "Change": ["0,25", "-0,50", "1,00"],
+        "Ticker": ["AAPL", "MSFT", "GOOG"],
+    })
+    normalized = normalize_dataframe_types(df)
+    assert pd.api.types.is_datetime64_any_dtype(normalized["Date"])
+    assert pd.api.types.is_numeric_dtype(normalized["Price"])
+    assert normalized["Price"].tolist() == [12.5, 13.75, 14.0]
+    assert normalized["Change"].tolist() == [0.25, -0.5, 1.0]
+    assert normalized["Ticker"].dtype == object
+    assert len(normalized.attrs["type_conversion_report"]) == 3
+
+
+def test_normalize_thousands_and_decimal_separators():
+    from src.data_engine import normalize_dataframe_types
+    df = pd.DataFrame({"amount": ["1,234.56", "2,345.67", "3,456.78"]})
+    normalized = normalize_dataframe_types(df)
+    assert normalized["amount"].tolist() == [1234.56, 2345.67, 3456.78]
+
+
+def test_normalize_preserves_categorical_columns():
+    from src.data_engine import normalize_dataframe_types
+    df = pd.DataFrame({"sector": ["Agriculture", "Livestock", "Fisheries"]})
+    normalized = normalize_dataframe_types(df)
+    assert normalized["sector"].tolist() == df["sector"].tolist()
+    assert normalized["sector"].dtype == object
