@@ -14,7 +14,8 @@ streamlit run app.py
 
 ## Current capabilities
 
-- CSV and Excel upload and preview
+- CSV and Excel upload, preview and blank-record preservation
+- Session-local workspace with optional private cloud dataset restore when Supabase is configured
 - Dataset profiling, missing-value and duplicate checks
 - Deterministic descriptive analysis, missingness, duplicates and correlations
 - Interactive Plotly visualizations
@@ -23,6 +24,8 @@ streamlit run app.py
 - Predictions using fitted models
 - Built-in key-free local assistant for supported dataset questions, with optional Abacus AI chat completion fallback
 - Markdown, Excel and PDF report exports
+- Optional private saved reports and dashboard snapshots with Supabase
+- Five selectable interface themes: Light, Dark, Forest, Ocean and Violet
 - Local SQLite metadata and query history
 - Optional Supabase email/password authentication, PostgreSQL metadata, private Storage and role-based administration
 
@@ -61,7 +64,7 @@ Use only the Supabase anon/publishable key in app secrets. Never expose the `ser
 
 This is a Streamlit migration and managed-backend adaptation, not a byte-for-byte port of the original Next.js application. The original project used NextAuth, Prisma/PostgreSQL, cloud object storage and Next.js API routes. This build does not yet provide complete parity for every original workflow.
 
-The Supabase integration has not been connected to a real Supabase project in this environment. Live authentication, database permissions, Storage policies and deployment therefore remain unverified. The current implementation also does not yet restore cloud datasets into a fresh app session, provide signed download links, or implement complete saved-dashboard and report CRUD screens. Streamlit session state is not a substitute for a persistent browser authentication layer.
+The Supabase integration has not been connected to a real Supabase project in this environment. Live authentication, database permissions, Storage policies and deployment therefore remain unverified. Private cloud dataset restoration and basic saved-report/dashboard management screens are now implemented, but still require validation against a real Supabase project. Dashboard snapshots currently save the selected dataset and overview configuration; they are not a full drag-and-drop dashboard builder. Signed download links and a persistent browser authentication layer are not implemented. Streamlit session state is not a substitute for persistent browser authentication.
 
 The original project's ML page used simulated metrics and predictions; this migration replaces those with fitted scikit-learn models and holdout metrics. The exploratory forecasting baseline is not a validated production time-series model.
 
@@ -73,7 +76,7 @@ pytest -q
 
 ## Interface design
 
-The interface uses a sidebar workspace, DM Sans body typography, Plus Jakarta Sans display typography, a restrained light theme and Streamlit-native components. Streamlit does not directly reproduce the original React component system, theme provider or animation primitives.
+The interface uses a sidebar workspace, responsive Streamlit-native components and five selectable palettes (Light, Dark, Forest, Ocean and Violet). Theme selection is session-local. Streamlit does not directly reproduce the original React component system or animation primitives.
 
 ## Continuous integration
 
