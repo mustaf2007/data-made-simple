@@ -1,0 +1,403 @@
+import streamlit as st
+import pandas as pd
+import os
+from src.data_engine import load_dataset, profile_dataset, clean_dataset
+from src.analytics import run_analysis, make_chart
+from src.ml_engine import train_model, train_classifier, predict_one, forecast_series
+from src.ai_engine import ask_abacus
+from src.storage import save_dataset_record, list_dataset_records, save_query
+from src.reports import build_report, make_pdf_bytes, make_excel_bytes
+
+st.set_page_config(page_title="Data Made Simple", page_icon="🧠", layout="wide")
+
+def configured_secret(name):
+    value = os.getenv(name, "")
+    if value:
+        return value
+    try:
+        return st.secrets.get(name, "")
+    except Exception:
+        return ""
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+:root {
+  --dm-border: #e5eaf1;
+  --dm-muted: #64748b;
+  --dm-primary: #315efb;
+  --dm-surface: #ffffff;
+}
+html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
+h1, h2, h3, [data-testid="stHeader"] { font-family: 'Plus Jakarta Sans', sans-serif; letter-spacing: -0.025em; }
+.block-container {padding-top: 1.7rem; padding-bottom: 3rem; max-width: 1480px;}
+[data-testid="stSidebar"] {border-right: 1px solid var(--dm-border);}
+[data-testid="stMetric"] {background: var(--dm-surface); border: 1px solid var(--dm-border); padding: 1rem 1.1rem; border-radius: 14px;}
+[data-testid="stMetricValue"] {font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700;}
+.stButton > button, .stDownloadButton > button {border-radius: 9px; font-weight: 600;}
+div[data-testid="stDataFrame"] {border: 1px solid var(--dm-border); border-radius: 10px; overflow: hidden;}
+div[data-testid="stFileUploader"] {border: 1px dashed #aebbd0; border-radius: 12px; padding: .5rem;}
+.small-muted {color: var(--dm-muted);font-size:.85rem}
+</style>
+""", unsafe_allow_html=True)
+
+if "datasets" not in st.session_state: st.session_state.datasets = {}
+if "active_dataset" not in st.session_state: st.session_state.active_dataset = None
+if "model" not in st.session_state: st.session_state.model = None
+
+with st.sidebar:
+    st.title("📊 Data Made Simple")
+    st.caption("Universal Data Intelligence")
+    from src.supabase_backend import configured, current_user, current_role, sign_out
+    cloud_auth_enabled = configured()
+    signed_in_user = current_user()
+    if cloud_auth_enabled and signed_in_user:
+        profile = st.session_state.get("supabase_profile", {})
+        st.caption(f"Signed in: {signed_in_user.get('email','')}")
+        st.caption(f"Role: {profile.get('role','ANALYST')}")
+        if st.button("Sign out", use_container_width=True):
+            sign_out()
+            st.rerun()
+    elif cloud_auth_enabled:
+        st.caption("Authentication required")
+    pages = [
+        "Executive Dashboard", "Datasets", "Data Analysis", "Visualization",
+        "Machine Learning", "AI Assistant", "Reports & Downloads", "Settings"
+    ]
+    if cloud_auth_enabled and signed_in_user and current_role() == "ADMIN":
+        pages.append("Administration")
+    page = st.radio("Workspace", pages)
+    st.divider()
+    st.caption("Local-first data processing")
+    st.caption("Version 1.0 · Streamlit migration")
+
+def active():
+    key = st.session_state.active_dataset
+    return st.session_state.datasets.get(key) if key else None
+
+def dataset_selector():
+    keys = list(st.session_state.datasets)
+    if not keys:
+        st.info("Upload a CSV or Excel dataset in **Datasets** to get started.")
+        return None
+    labels = {k: st.session_state.datasets[k]["name"] for k in keys}
+    current = st.session_state.active_dataset if st.session_state.active_dataset in keys else keys[0]
+    selected = st.selectbox("Active dataset", keys, index=keys.index(current),
+                            format_func=lambda x: labels[x], key="active_selector")
+    st.session_state.active_dataset = selected
+    return active()
+
+
+from src.supabase_backend import configured as supabase_configured, current_user as supabase_current_user
+if supabase_configured() and not supabase_current_user():
+    st.title("Welcome to Data Made Simple")
+    st.caption("Sign in to access your private datasets and workspace.")
+    from src.supabase_backend import sign_in, sign_up
+    login_tab, signup_tab = st.tabs(["Sign in", "Create account"])
+    with login_tab:
+        with st.form("data_made_simple_signin"):
+            email = st.text_input("Email address")
+            password = st.text_input("Password", type="password")
+            submitted = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+        if submitted:
+            try:
+                sign_in(email.strip(), password)
+                st.rerun()
+            except Exception as e:
+                st.error(f"Sign-in failed: {e}")
+    with signup_tab:
+        with st.form("data_made_simple_signup"):
+            name = st.text_input("Full name")
+            new_email = st.text_input("Email address", key="signup_email")
+            new_password = st.text_input("Password", type="password", key="signup_password")
+            confirm_password = st.text_input("Confirm password", type="password")
+            create = st.form_submit_button("Create account", type="primary", use_container_width=True)
+        if create:
+            if not name.strip() or not new_email.strip():
+                st.error("Name and email are required.")
+            elif len(new_password) < 10:
+                st.error("Use a password with at least 10 characters.")
+            elif new_password != confirm_password:
+                st.error("Passwords do not match.")
+            else:
+                try:
+                    result = sign_up(new_email.strip(), new_password, name.strip())
+                    if result.session:
+                        sign_in(new_email.strip(), new_password)
+                        st.rerun()
+                    else:
+                        st.success("Account created. Check your email for the verification link, then sign in.")
+                except Exception as e:
+                    st.error(f"Account creation failed: {e}")
+    st.stop()
+
+if page == "Executive Dashboard":
+    st.title("Executive Dashboard")
+    st.write("A workspace for exploring, analyzing, modeling and reporting on structured data.")
+    ds = dataset_selector()
+    if ds:
+        df = ds["data"]
+        p = profile_dataset(df)
+        c1,c2,c3,c4 = st.columns(4)
+        c1.metric("Rows", f"{len(df):,}")
+        c2.metric("Columns", f"{len(df.columns):,}")
+        c3.metric("Missing cells", f"{int(df.isna().sum().sum()):,}")
+        c4.metric("Duplicate rows", f"{int(df.duplicated().sum()):,}")
+        st.subheader("Dataset preview")
+        st.dataframe(df.head(12), use_container_width=True)
+        st.subheader("Data quality overview")
+        st.dataframe(p["columns"], use_container_width=True, hide_index=True)
+    else:
+        st.info("Start by uploading a dataset. Data Made Simple processes files locally in this app session.")
+
+elif page == "Datasets":
+    st.title("Dataset Management")
+    uploaded = st.file_uploader("Upload CSV or Excel", type=["csv","xlsx","xls"])
+    if uploaded:
+        try:
+            df = load_dataset(uploaded)
+            dataset_id = f"{uploaded.name}:{uploaded.size}"
+            st.session_state.datasets[dataset_id] = {"name": uploaded.name, "data": df, "file_name": uploaded.name}
+            st.session_state.active_dataset = dataset_id
+            save_dataset_record(uploaded.name, df)
+            from src.supabase_backend import configured as cloud_configured, current_user as cloud_user, upload_dataset
+            if cloud_configured() and cloud_user():
+                try:
+                    cloud_record = upload_dataset(uploaded.name, uploaded.getvalue(), df)
+                    st.session_state.datasets[dataset_id]["cloud_id"] = cloud_record.get("id")
+                    st.success(f"Uploaded and saved privately: {uploaded.name}")
+                except Exception as cloud_error:
+                    st.error(f"Local load succeeded, but cloud persistence failed: {cloud_error}")
+            else:
+                st.success(f"Loaded locally: {uploaded.name}: {len(df):,} rows × {len(df.columns):,} columns.")
+        except Exception as e:
+            st.error(f"Could not read this file: {e}")
+    ds = dataset_selector()
+    if ds:
+        left,right = st.columns([3,1])
+        with left:
+            st.subheader(ds["name"])
+            st.dataframe(ds["data"].head(100), use_container_width=True)
+        with right:
+            st.metric("Rows", f'{len(ds["data"]):,}')
+            st.metric("Columns", f'{len(ds["data"].columns):,}')
+            st.download_button("Download source as CSV", ds["data"].to_csv(index=False).encode(),
+                               file_name="dataset.csv", mime="text/csv")
+        st.subheader("Column profile")
+        st.dataframe(profile_dataset(ds["data"])["columns"], use_container_width=True, hide_index=True)
+        with st.expander("Clean dataset"):
+            drop_duplicates = st.checkbox("Remove duplicate rows")
+            drop_missing = st.checkbox("Remove rows containing missing values")
+            if st.button("Apply cleaning", type="primary"):
+                ds["data"] = clean_dataset(ds["data"], drop_duplicates, drop_missing)
+                st.success(f"Cleaning applied. Remaining rows: {len(ds['data']):,}")
+
+elif page == "Data Analysis":
+    st.title("Data Analysis")
+    ds = dataset_selector()
+    if ds:
+        df = ds["data"]
+        question = st.text_area("What would you like to know?", placeholder="e.g. Which numeric variables have the strongest correlation?")
+        if st.button("Run analysis", type="primary", disabled=not question.strip()):
+            with st.spinner("Analyzing the active dataset..."):
+                result = run_analysis(df, question)
+                save_query(ds["name"], question, result["answer"])
+                from src.supabase_backend import configured as cloud_configured, current_user as cloud_user
+                if cloud_configured() and cloud_user() and ds.get("cloud_id"):
+                    from src.supabase_backend import save_query as save_cloud_query
+                    save_cloud_query(ds["cloud_id"], question, result["answer"])
+            st.markdown(result["answer"])
+            if result.get("table") is not None: st.dataframe(result["table"], use_container_width=True)
+            if result.get("chart") is not None: st.plotly_chart(result["chart"], use_container_width=True)
+        with st.expander("Descriptive statistics"):
+            st.dataframe(df.describe(include="all").transpose(), use_container_width=True)
+
+elif page == "Visualization":
+    st.title("Data Visualization")
+    ds = dataset_selector()
+    if ds:
+        df = ds["data"]
+        cols = list(df.columns)
+        chart_type = st.selectbox("Chart type", ["Bar","Line","Scatter","Histogram","Box","Correlation heatmap"])
+        if chart_type == "Correlation heatmap":
+            numeric = df.select_dtypes("number").columns.tolist()
+            if len(numeric) >= 2:
+                import plotly.express as px
+                st.plotly_chart(px.imshow(df[numeric].corr(), text_auto=".2f", aspect="auto", title="Correlation matrix"), use_container_width=True)
+            else: st.warning("At least two numeric columns are required.")
+        else:
+            x = st.selectbox("X axis", cols, index=0)
+            y_options = [c for c in cols if c != x]
+            y = st.selectbox("Y axis", y_options) if y_options else None
+            if st.button("Generate chart", type="primary"):
+                try: st.plotly_chart(make_chart(df, chart_type, x, y), use_container_width=True)
+                except Exception as e: st.error(str(e))
+
+elif page == "Machine Learning":
+    st.title("Machine Learning & Forecasting")
+    ds = dataset_selector()
+    if ds:
+        df = ds["data"]
+        workflow = st.radio("Workflow", ["Regression", "Classification", "Time-series forecast"], horizontal=True)
+        if workflow == "Regression":
+            numeric = df.select_dtypes("number").columns.tolist()
+            if len(numeric) < 2:
+                st.warning("At least two numeric columns are required for regression.")
+            else:
+                target = st.selectbox("Numeric target", numeric, key="reg_target")
+                features = st.multiselect("Numeric features", [c for c in numeric if c != target],
+                                          default=[c for c in numeric if c != target][:5], key="reg_features")
+                model_kind = st.selectbox("Regression model", ["Linear Regression", "Ridge Regression", "Random Forest Regressor"])
+                test_size = st.slider("Test set proportion", .1, .4, .2, .05, key="reg_test")
+                if st.button("Train regression model", type="primary"):
+                    try:
+                        st.session_state.model = train_model(df, target, features, model_kind, test_size)
+                        st.success("Model trained and evaluated on a holdout test set.")
+                    except Exception as e: st.error(str(e))
+                outcome = st.session_state.model
+                if outcome and outcome.get("kind", "regression") == "regression" and outcome.get("target") == target:
+                    cols = st.columns(len(outcome["metrics"]))
+                    for col,(metric,val) in zip(cols, outcome["metrics"].items()): col.metric(metric, f"{val:.4f}")
+                    st.dataframe(outcome["importance"], use_container_width=True, hide_index=True)
+                    values = {}
+                    if features:
+                        st.subheader("Prediction")
+                        input_cols = st.columns(min(3, len(features)))
+                        for i,feature in enumerate(features):
+                            with input_cols[i % len(input_cols)]:
+                                values[feature] = st.number_input(feature, value=float(df[feature].median()), key=f"reg_pred_{feature}")
+                        if st.button("Predict target"):
+                            st.success(f"Predicted {target}: {predict_one(outcome, values):,.4f}")
+        elif workflow == "Classification":
+            target_candidates = [c for c in df.columns if 2 <= df[c].nunique(dropna=True) <= 30]
+            if not target_candidates:
+                st.warning("No suitable categorical or low-cardinality target column was found.")
+            else:
+                target = st.selectbox("Class target", target_candidates, key="clf_target")
+                numeric = df.select_dtypes("number").columns.tolist()
+                features = st.multiselect("Numeric features", [c for c in numeric if c != target],
+                                          default=[c for c in numeric if c != target][:5], key="clf_features")
+                model_kind = st.selectbox("Classifier", ["Random Forest Classifier", "Logistic Regression"])
+                test_size = st.slider("Test set proportion", .1, .4, .2, .05, key="clf_test")
+                if st.button("Train classifier", type="primary"):
+                    try:
+                        st.session_state.model = train_classifier(df, target, features, model_kind, test_size)
+                        st.success("Classifier trained and evaluated on a stratified holdout test set.")
+                    except Exception as e: st.error(str(e))
+                outcome = st.session_state.model
+                if outcome and outcome.get("kind") == "classification" and outcome.get("target") == target:
+                    cols = st.columns(len(outcome["metrics"]))
+                    for col,(metric,val) in zip(cols, outcome["metrics"].items()): col.metric(metric, f"{val:.4f}")
+                    st.subheader("Confusion matrix")
+                    st.dataframe(outcome["confusion"], use_container_width=True)
+                    st.subheader("Feature importance")
+                    st.dataframe(outcome["importance"], use_container_width=True, hide_index=True)
+                    st.caption(f"Classes: {', '.join(map(str, outcome['encoder'].classes_))}")
+                    values = {}
+                    if features:
+                        input_cols = st.columns(min(3, len(features)))
+                        for i,feature in enumerate(features):
+                            with input_cols[i % len(input_cols)]:
+                                values[feature] = st.number_input(feature, value=float(df[feature].median()), key=f"clf_pred_{feature}")
+                        if st.button("Predict class"):
+                            st.success(f"Predicted class: {predict_one(outcome, values)}")
+        else:
+            date_candidates = [c for c in df.columns if pd.api.types.is_datetime64_any_dtype(df[c]) or
+                               pd.to_datetime(df[c], errors="coerce").notna().mean() > .8]
+            numeric = df.select_dtypes("number").columns.tolist()
+            if not date_candidates or not numeric:
+                st.warning("Forecasting requires a date-like column and at least one numeric measure.")
+            else:
+                date_col = st.selectbox("Date column", date_candidates)
+                value_col = st.selectbox("Measure to forecast", numeric)
+                periods = st.slider("Forecast periods", 1, 24, 6)
+                if st.button("Generate exploratory forecast", type="primary"):
+                    try:
+                        result = forecast_series(df, date_col, value_col, periods)
+                        import plotly.graph_objects as go
+                        fig = go.Figure()
+                        fig.add_trace(go.Scatter(x=result["history"][date_col], y=result["history"][value_col], mode="lines+markers", name="Observed"))
+                        fig.add_trace(go.Scatter(x=result["fitted"][date_col], y=result["fitted"]["Trend fit"], mode="lines", name="In-sample linear trend"))
+                        fig.add_trace(go.Scatter(x=result["forecast"][date_col], y=result["forecast"]["Forecast"], mode="lines+markers", name="Exploratory forecast", line={"dash":"dash"}))
+                        st.plotly_chart(fig, use_container_width=True)
+                        st.metric("In-sample trend MAE", f'{result["mae_in_sample"]:.4f}')
+                        st.dataframe(result["forecast"], use_container_width=True, hide_index=True)
+                        st.download_button("Download forecast CSV", result["forecast"].to_csv(index=False).encode(),
+                                           file_name="data_made_simple_forecast.csv", mime="text/csv")
+                        st.caption("Simple linear-trend baseline, not a validated production forecasting model. Assumes equally spaced observations.")
+                    except Exception as e: st.error(str(e))
+
+elif page == "AI Assistant":
+    st.title("AI Data Assistant")
+    ds = dataset_selector()
+    if ds:
+        st.caption("The assistant receives a compact dataset profile and sample, not the full uploaded file.")
+        question = st.text_area("Ask a question about your dataset")
+        if st.button("Ask AI", type="primary", disabled=not question.strip()):
+            try:
+                with st.spinner("Contacting Abacus AI..."):
+                    answer = ask_abacus(ds["name"], ds["data"], question)
+                st.markdown(answer)
+                save_query(ds["name"], question, answer)
+                from src.supabase_backend import configured as cloud_configured, current_user as cloud_user
+                if cloud_configured() and cloud_user() and ds.get("cloud_id"):
+                    from src.supabase_backend import save_query as save_cloud_query
+                    save_cloud_query(ds["cloud_id"], question, answer)
+            except Exception as e:
+                st.error(str(e))
+        if not configured_secret("ABACUSAI_API_KEY"):
+            st.info("Configure ABACUSAI_API_KEY in Streamlit Secrets or environment variables to enable the AI assistant.")
+
+elif page == "Reports & Downloads":
+    st.title("Reports & Downloads")
+    ds = dataset_selector()
+    if ds:
+        report = build_report(ds["name"], ds["data"])
+        st.markdown(report)
+        st.download_button("Download report (Markdown)", report.encode(), file_name="data_made_simple_report.md")
+        c1,c2 = st.columns(2)
+        c1.download_button("Download Excel workbook", make_excel_bytes(ds["data"]), file_name="data_made_simple_analysis.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        c2.download_button("Download PDF report", make_pdf_bytes(ds["name"], ds["data"]),
+                           file_name="data_made_simple_report.pdf", mime="application/pdf")
+
+
+elif page == "Administration":
+    st.title("Administration")
+    from src.supabase_backend import current_role, list_users_admin, update_user_role
+    if current_role() != "ADMIN":
+        st.error("Administrator access required.")
+    else:
+        st.caption("Manage registered accounts and workspace roles.")
+        try:
+            users = list_users_admin()
+            if users:
+                st.dataframe(users, use_container_width=True, hide_index=True)
+                user_ids = [u["id"] for u in users]
+                selected_user = st.selectbox("Select account", user_ids,
+                    format_func=lambda uid: next((u.get("full_name") or uid for u in users if u["id"] == uid), uid))
+                role_options = ["ADMIN", "ANALYST", "VIEWER"]
+                current = next((u["role"] for u in users if u["id"] == selected_user), "ANALYST")
+                new_role = st.selectbox("New role", role_options, index=role_options.index(current))
+                if st.button("Update user role", type="primary"):
+                    update_user_role(selected_user, new_role)
+                    st.success("Role updated.")
+                    st.rerun()
+            else:
+                st.info("No registered users found.")
+        except Exception as e:
+            st.error(f"Could not load administration data: {e}")
+
+elif page == "Settings":
+    st.title("Settings")
+    st.subheader("AI provider")
+    st.write("Provider: Abacus AI Chat Completions API")
+    st.code("ABACUSAI_API_KEY=your_api_key", language="bash")
+    st.subheader("Managed backend")
+    st.write("Optional production backend: Supabase Auth + PostgreSQL + private object storage.")
+    st.code("SUPABASE_URL = \"https://YOUR_PROJECT.supabase.co\"\nSUPABASE_ANON_KEY = \"YOUR_SUPABASE_ANON_KEY\"", language="toml")
+    st.write("Run `supabase/schema.sql` in the Supabase SQL Editor, then add the two values to Streamlit Community Cloud Secrets.")
+    st.subheader("Data handling")
+    st.write("Without Supabase, uploads are session-local. With Supabase configured and a signed-in account, uploaded originals and dataset metadata are stored in a private user-scoped bucket and database.")
+    st.warning("The Supabase integration is optional and has not been validated against a live project. Review authentication, Row Level Security and Storage policies before production use.")
+    st.subheader("Application")
+    st.write("Data Made Simple · Data analytics workspace")
