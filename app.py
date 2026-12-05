@@ -155,6 +155,8 @@ elif page == "Datasets":
     if uploaded:
         try:
             df = load_dataset(uploaded)
+            for load_warning in df.attrs.get("load_warnings", []):
+                st.warning(load_warning)
             dataset_id = f"{uploaded.name}:{uploaded.size}"
             st.session_state.datasets[dataset_id] = {"name": uploaded.name, "data": df, "file_name": uploaded.name}
             st.session_state.active_dataset = dataset_id
