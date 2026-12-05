@@ -91,17 +91,19 @@ def load_dataset(uploaded_file):
         for encoding in ("utf-8-sig", "utf-8", "latin-1"):
             try:
                 sample = raw[:65536].decode(encoding)
+                if not sample.strip():
+                    raise ValueError("The uploaded CSV is empty.")
                 delimiter = _csv_delimiter(sample)
                 try:
-                    df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter, skip_blank_lines=False)
+                    df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter, skip_blank_lines=False, skipinitialspace=False)
                 except pd.errors.ParserError:
                     try:
-                        df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter, engine="python", skip_blank_lines=False)
+                        df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter, engine="python", skip_blank_lines=False, skipinitialspace=False)
                     except (pd.errors.ParserError, ValueError) as parse_error:
                         last_error = parse_error
                         skipped = []
                         df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter,
-                                         engine="python", skip_blank_lines=False, on_bad_lines=lambda row: skipped.append(row) or None)
+                                         engine="python", skip_blank_lines=False, skipinitialspace=False, on_bad_lines=lambda row: skipped.append(row) or None)
                         if skipped:
                             df.attrs["load_warnings"] = [
                                 f"Recovered the dataset by skipping {len(skipped)} malformed row(s). Review the original CSV."
