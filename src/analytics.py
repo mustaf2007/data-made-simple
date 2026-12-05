@@ -291,6 +291,82 @@ def _anomaly_investigation(df, limit=20):
     ])
 
 
+
+def _date_investigation(df):
+    """Return a focused, deterministic investigation of the primary observation date."""
+    date_col = _primary_date_column(df)
+    if date_col is None:
+        return pd.DataFrame([{
+            "Metric": "Date column", "Result": "Not detected",
+            "Details": "No date or timestamp column was identified."
+        }])
+
+    parsed = _parse_dates(df[date_col])
+    valid = parsed.dropna()
+    ordered = valid.reset_index(drop=True)
+    unique_dates = pd.DatetimeIndex(valid.unique()).sort_values()
+    duplicate_count = int(valid.duplicated(keep="first").sum())
+    gaps = unique_dates.to_series().diff().dropna()
+    gap_rows = []
+    for end_date, delta in gaps.items():
+        days = int(delta / pd.Timedelta(days=1))
+        if days > 1:
+            start_date = end_date - delta
+            weekday_candidates = len(pd.bdate_range(start_date + pd.Timedelta(days=1),
+                                                     end_date - pd.Timedelta(days=1)))
+            gap_rows.append({
+                "Start date": start_date,
+                "End date": end_date,
+                "Calendar days": days,
+                "Weekdays between": weekday_candidates,
+                "Interpretation": "Potential non-trading weekdays; exchange holidays are not verified"
+            })
+    gap_table = pd.DataFrame(gap_rows)
+    if not gap_table.empty:
+        gap_table = gap_table.sort_values(
+            ["Calendar days", "End date"], ascending=[False, True]
+        ).head(5).reset_index(drop=True)
+
+    rows = [
+        {"Metric": "Selected observation date", "Result": str(date_col),
+         "Details": "Selected using observation-date priority rules."},
+        {"Metric": "Total rows", "Result": len(df), "Details": "All source rows, including empty rows."},
+        {"Metric": "Valid dates", "Result": int(parsed.notna().sum()), "Details": "Values successfully parsed."},
+        {"Metric": "Missing dates", "Result": int(df[date_col].isna().sum()), "Details": "Source values were empty."},
+        {"Metric": "Invalid dates", "Result": int((df[date_col].notna() & parsed.isna()).sum()),
+         "Details": "Non-empty source values that could not be parsed."},
+        {"Metric": "Unique valid dates", "Result": len(unique_dates), "Details": "Distinct parsed calendar dates."},
+        {"Metric": "Duplicate date rows", "Result": duplicate_count,
+         "Details": "Valid date occurrences after the first occurrence."},
+        {"Metric": "Earliest date", "Result": str(unique_dates.min().date()) if len(unique_dates) else "N/A",
+         "Details": "Earliest valid observation date."},
+        {"Metric": "Latest date", "Result": str(unique_dates.max().date()) if len(unique_dates) else "N/A",
+         "Details": "Latest valid observation date."},
+        {"Metric": "Chronological order", "Result": bool(ordered.is_monotonic_increasing),
+         "Details": "Checks valid dates in their original row order; missing dates are ignored."},
+        {"Metric": "Calendar gaps greater than one day", "Result": len(gap_rows),
+         "Details": "Intervals between distinct dates; weekends and holidays may explain them."},
+    ]
+    summary = pd.DataFrame(rows)
+    if gap_table.empty:
+        gap_table = pd.DataFrame(columns=[
+            "Start date", "End date", "Calendar days", "Weekdays between", "Interpretation"
+        ])
+    # Return a single table with explicit section rows so the assistant can render it.
+    gap_section = pd.DataFrame([{
+        "Metric": "Five largest calendar gaps", "Result": "See gap details below",
+        "Details": "Weekday counts are candidates only; no exchange holiday calendar is applied."
+    }])
+    return summary, gap_table
+
+
+def _is_date_investigation_request(question):
+    q = question.lower()
+    date_terms = ("date", "timestamp", "trading day", "calendar gap", "date gap")
+    investigation_terms = ("investigat", "analy", "check", "gap", "chronolog", "earliest", "latest")
+    return any(term in q for term in date_terms) and any(term in q for term in investigation_terms)
+
+
 def _is_detailed_investigation_request(question):
     q = question.lower()
     detailed_markers = (
@@ -303,6 +379,18 @@ def _is_detailed_investigation_request(question):
 def run_analysis(df, question):
     q = question.lower()
     numeric = df.select_dtypes("number")
+
+    if _is_date_investigation_request(question):
+        summary, gaps = _date_investigation(df)
+        return {
+            "answer": ("Date investigation completed on the active dataframe. The largest gaps are calendar intervals, "
+                       "not confirmed missing trading sessions. Weekday counts are candidates only; exchange holidays "
+                       "have not been checked. Missing dates are ignored for chronological-order assessment. "
+                       "The source dataframe was not modified."),
+            "table": summary,
+            "chart": None,
+            "date_gaps": gaps,
+        }
 
     if _is_detailed_investigation_request(question):
         table = _anomaly_investigation(df)
