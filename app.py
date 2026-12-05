@@ -48,24 +48,47 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {{
 [data-testid="stHeader"] {{ background: transparent; }}
 [data-testid="stSidebar"] {{ background: var(--dm-sidebar); border-right: 1px solid var(--dm-border); }}
 [data-testid="stSidebar"] * {{ color: var(--dm-text); }}
-.block-container {{ padding-top: 1.5rem; padding-bottom: 3rem; max-width: 1480px; }}
-h1, h2, h3 {{ font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; letter-spacing: -0.025em; color: var(--dm-text); }}
+[data-testid="stSidebar"] [data-testid="stRadio"] label {{ padding: .22rem .35rem; border-radius: 8px; }}
+.block-container {{ padding-top: 1.15rem; padding-bottom: 3.5rem; max-width: 1420px; }}
+h1, h2, h3 {{ font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; letter-spacing: -0.03em; color: var(--dm-text); }}
+h1 {{ font-size: clamp(1.8rem, 3vw, 2.35rem); font-weight: 760; }}
+h2 {{ font-size: 1.45rem; font-weight: 720; margin-top: 1.4rem; }}
+h3 {{ font-size: 1.12rem; font-weight: 680; }}
 p, label, li, [data-testid="stMarkdownContainer"] {{ color: var(--dm-text); }}
-[data-testid="stMetric"] {{ background: var(--dm-surface); border: 1px solid var(--dm-border); padding: 1rem 1.1rem; border-radius: 14px; }}
-[data-testid="stMetricValue"] {{ font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; font-weight: 700; }}
+[data-testid="stMetric"] {{ background: var(--dm-surface); border: 1px solid var(--dm-border); padding: 1.05rem 1.15rem; border-radius: 15px; box-shadow: 0 3px 14px rgba(15,23,42,.035); }}
+[data-testid="stMetricLabel"] {{ color: var(--dm-muted); font-size: .82rem; font-weight: 650; }}
+[data-testid="stMetricValue"] {{ font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; font-weight: 760; letter-spacing: -.03em; }}
 .stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button {{
-  border-radius: 10px; font-weight: 650; border-color: var(--dm-border);
+  border-radius: 10px; font-weight: 650; border-color: var(--dm-border); min-height: 2.55rem; transition: all .15s ease;
 }}
+.stButton > button:hover, .stDownloadButton > button:hover {{ border-color: var(--dm-primary); color: var(--dm-primary); }}
 .stButton > button[kind="primary"], [data-testid="stFormSubmitButton"] > button[kind="primary"] {{
   background: var(--dm-primary); border-color: var(--dm-primary); color: white;
 }}
 div[data-testid="stDataFrame"], div[data-testid="stTable"] {{
-  border: 1px solid var(--dm-border); border-radius: 12px; overflow: hidden;
+  border: 1px solid var(--dm-border); border-radius: 12px; overflow: hidden; background: var(--dm-surface);
 }}
-div[data-testid="stFileUploader"] {{ border: 1px dashed var(--dm-border); border-radius: 12px; padding: .5rem; }}
+div[data-testid="stFileUploader"] {{ border: 1px dashed var(--dm-primary); border-radius: 14px; padding: .65rem; background: var(--dm-surface); }}
 [data-testid="stTabs"] button[aria-selected="true"] {{ border-bottom-color: var(--dm-primary); color: var(--dm-primary); }}
-[data-testid="stAlert"] {{ border-radius: 12px; }}
+[data-testid="stAlert"] {{ border-radius: 12px; border: 1px solid var(--dm-border); }}
+[data-testid="stExpander"] {{ border: 1px solid var(--dm-border); border-radius: 12px; background: var(--dm-surface); }}
+[data-testid="stTextInput"] input, [data-testid="stTextArea"] textarea, [data-testid="stNumberInput"] input {{
+  border-radius: 9px; background: var(--dm-surface);
+}}
+[data-testid="stSelectbox"] [data-baseweb="select"] > div {{ border-radius: 9px; }}
+.dm-topbar {{ display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.8rem 1.05rem; margin:0 0 1.25rem; border:1px solid var(--dm-border); border-radius:15px; background:var(--dm-surface); box-shadow:0 4px 18px rgba(15,23,42,.035); }}
+.dm-brand {{ display:flex; align-items:center; gap:.75rem; }}
+.dm-mark {{ display:grid; place-items:center; width:2.55rem; height:2.55rem; border-radius:11px; background:var(--dm-accent); color:var(--dm-primary); font-size:1.25rem; font-weight:800; }}
+.dm-brand-title {{ font-weight:800; letter-spacing:-.025em; font-size:1.05rem; line-height:1.2; }}
+.dm-brand-subtitle {{ color:var(--dm-muted); font-size:.76rem; margin-top:.15rem; }}
+.dm-status {{ border:1px solid var(--dm-border); background:var(--dm-accent); color:var(--dm-primary); border-radius:999px; padding:.38rem .7rem; font-size:.72rem; font-weight:750; letter-spacing:.045em; white-space:nowrap; }}
+.dm-kicker {{ color:var(--dm-muted); font-size:.76rem; font-weight:750; letter-spacing:.09em; text-transform:uppercase; margin-bottom:.25rem; }}
+.dm-step {{ height:100%; padding:1rem; border:1px solid var(--dm-border); border-radius:13px; background:var(--dm-surface); }}
+.dm-step-number {{ color:var(--dm-primary); font-size:.75rem; font-weight:800; letter-spacing:.08em; }}
+.dm-step-title {{ font-weight:750; margin:.35rem 0; }}
+.dm-step-copy {{ color:var(--dm-muted); font-size:.88rem; line-height:1.5; }}
 .small-muted {{ color: var(--dm-muted); font-size: .85rem; }}
+@media (max-width: 700px) {{ .dm-topbar {{ align-items:flex-start; }} .dm-status {{ font-size:.65rem; }} }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -74,9 +97,11 @@ if "active_dataset" not in st.session_state: st.session_state.active_dataset = N
 if "model" not in st.session_state: st.session_state.model = None
 
 with st.sidebar:
-    st.title("📊 Data Made Simple")
-    st.caption("Universal Data Intelligence")
+    st.markdown("### 📊 Data Made Simple")
+    st.caption("UNIVERSAL DATA INTELLIGENCE")
     st.selectbox("Appearance", list(THEMES), key="dm_theme", help="Choose a workspace colour theme.")
+    st.markdown("---")
+    st.caption("WORKSPACE NAVIGATION")
     from src.supabase_backend import configured, current_user, current_role, sign_out
     cloud_auth_enabled = configured()
     signed_in_user = current_user()
@@ -160,9 +185,27 @@ if supabase_configured() and not supabase_current_user():
                     st.error(f"Account creation failed: {e}")
     st.stop()
 
+# Consistent product masthead across all authenticated workspace pages.
+st.markdown(
+    """
+    <div class="dm-topbar">
+      <div class="dm-brand">
+        <div class="dm-mark">D</div>
+        <div>
+          <div class="dm-brand-title">Data Made Simple</div>
+          <div class="dm-brand-subtitle">Explore data. Find insight. Make better decisions.</div>
+        </div>
+      </div>
+      <div class="dm-status">● LOCAL-FIRST WORKSPACE</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
 if page == "Executive Dashboard":
+    st.markdown('<div class="dm-kicker">WORKSPACE OVERVIEW</div>', unsafe_allow_html=True)
     st.title("Executive Dashboard")
-    st.write("A workspace for exploring, analyzing, modeling and reporting on structured data.")
+    st.write("A clear starting point for exploring, analyzing, modeling and reporting on structured data.")
     ds = dataset_selector()
     if ds:
         df = ds["data"]
@@ -210,7 +253,29 @@ if page == "Executive Dashboard":
                 except Exception as dashboard_error:
                     st.error(f"Could not load saved dashboards: {dashboard_error}")
     else:
-        st.info("Start by uploading a dataset. Data Made Simple processes files locally in this app session.")
+        st.markdown(
+            """
+            <div class="dm-step" style="padding:1.35rem 1.4rem; margin:.65rem 0 1rem;">
+              <div class="dm-kicker">GET STARTED</div>
+              <h3 style="margin:.2rem 0 .45rem;">Your data workspace starts here</h3>
+              <div class="dm-step-copy">Upload a CSV or Excel file to generate a dataset profile and unlock the analysis tools. Your file is processed in this app session unless you explicitly configure the optional private cloud connection.</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        step_cols = st.columns(3)
+        onboarding = [
+            ("01", "Add your data", "Upload a CSV or Excel workbook from the Datasets page."),
+            ("02", "Explore and understand", "Review data quality, descriptive statistics, relationships and visual patterns."),
+            ("03", "Build and share insight", "Train supported models and export a report or analysis workbook."),
+        ]
+        for col, (number, title, description) in zip(step_cols, onboarding):
+            with col:
+                st.markdown(
+                    f'<div class="dm-step"><div class="dm-step-number">{number}</div><div class="dm-step-title">{title}</div><div class="dm-step-copy">{description}</div></div>',
+                    unsafe_allow_html=True,
+                )
+        st.caption("Available tools: data cleaning · interactive visualization · machine learning · local AI assistant · PDF, Excel and Markdown exports")
 
 elif page == "Datasets":
     st.title("Dataset Management")
