@@ -4,16 +4,22 @@ import plotly.express as px
 
 def _quality_report(df):
     """Return deterministic data-quality checks without modifying the input."""
-    duplicate_rows = int(df.duplicated().sum())
+    empty_rows = int(df.isna().all(axis=1).sum())
+    nonempty = df.loc[~df.isna().all(axis=1)]
+    duplicate_rows = int(nonempty.duplicated().sum())
     missing_total = int(df.isna().sum().sum())
     rows = [{
         "Check": "Missing cells",
         "Result": missing_total,
         "Details": f"{missing_total / max(df.size, 1) * 100:.2f}% of all cells",
     }, {
+        "Check": "Completely empty rows",
+        "Result": empty_rows,
+        "Details": "Rows where every field is missing; reported separately and excluded from duplicate counts",
+    }, {
         "Check": "Duplicate rows",
         "Result": duplicate_rows,
-        "Details": f"{duplicate_rows / max(len(df), 1) * 100:.2f}% of rows",
+        "Details": f"{duplicate_rows / max(len(nonempty), 1) * 100:.2f}% of non-empty rows",
     }]
 
     date_cols = [c for c in df.columns if pd.api.types.is_datetime64_any_dtype(df[c])
