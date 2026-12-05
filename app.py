@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import os
+from io import BytesIO
 from src.data_engine import load_dataset, profile_dataset, clean_dataset
 from src.analytics import run_analysis, make_chart, get_date_columns, sort_dataset_chronologically, export_dataset_csv
 from src.ml_engine import train_model, train_classifier, predict_one, forecast_series
@@ -18,25 +19,53 @@ def configured_secret(name):
         return st.secrets.get(name, "")
     except Exception:
         return ""
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
-:root {
-  --dm-border: #e5eaf1;
-  --dm-muted: #64748b;
-  --dm-primary: #315efb;
-  --dm-surface: #ffffff;
+THEMES = {
+    "Light": {"bg":"#f7f9fc","surface":"#ffffff","sidebar":"#f0f4fa","text":"#172033","muted":"#64748b","border":"#e2e8f0","primary":"#315efb","accent":"#eaf0ff"},
+    "Dark": {"bg":"#0b1220","surface":"#121c2d","sidebar":"#0f1929","text":"#e8eef8","muted":"#9aabc2","border":"#26364d","primary":"#7c9cff","accent":"#1b2b4b"},
+    "Forest": {"bg":"#f3f8f3","surface":"#ffffff","sidebar":"#e8f1e8","text":"#173326","muted":"#60776a","border":"#d4e3d7","primary":"#238653","accent":"#e1f3e8"},
+    "Ocean": {"bg":"#f1f8fb","surface":"#ffffff","sidebar":"#e5f1f7","text":"#123044","muted":"#5c7888","border":"#d4e5ed","primary":"#087ea4","accent":"#dff3fa"},
+    "Violet": {"bg":"#f7f5fb","surface":"#ffffff","sidebar":"#eee9f7","text":"#2c2140","muted":"#76688d","border":"#e2d9ef","primary":"#7952b3","accent":"#eee5fb"},
 }
-html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
-h1, h2, h3, [data-testid="stHeader"] { font-family: 'Plus Jakarta Sans', sans-serif; letter-spacing: -0.025em; }
-.block-container {padding-top: 1.7rem; padding-bottom: 3rem; max-width: 1480px;}
-[data-testid="stSidebar"] {border-right: 1px solid var(--dm-border);}
-[data-testid="stMetric"] {background: var(--dm-surface); border: 1px solid var(--dm-border); padding: 1rem 1.1rem; border-radius: 14px;}
-[data-testid="stMetricValue"] {font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700;}
-.stButton > button, .stDownloadButton > button {border-radius: 9px; font-weight: 600;}
-div[data-testid="stDataFrame"] {border: 1px solid var(--dm-border); border-radius: 10px; overflow: hidden;}
-div[data-testid="stFileUploader"] {border: 1px dashed #aebbd0; border-radius: 12px; padding: .5rem;}
-.small-muted {color: var(--dm-muted);font-size:.85rem}
+if "dm_theme" not in st.session_state:
+    st.session_state.dm_theme = "Light"
+palette = THEMES.get(st.session_state.dm_theme, THEMES["Light"])
+st.markdown(f"""
+<style>
+:root {{
+  --dm-bg: {palette["bg"]};
+  --dm-surface: {palette["surface"]};
+  --dm-sidebar: {palette["sidebar"]};
+  --dm-text: {palette["text"]};
+  --dm-muted: {palette["muted"]};
+  --dm-border: {palette["border"]};
+  --dm-primary: {palette["primary"]};
+  --dm-accent: {palette["accent"]};
+}}
+html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {{
+  font-family: 'DM Sans', 'Segoe UI', sans-serif;
+}}
+[data-testid="stAppViewContainer"] {{ background: var(--dm-bg); color: var(--dm-text); }}
+[data-testid="stHeader"] {{ background: transparent; }}
+[data-testid="stSidebar"] {{ background: var(--dm-sidebar); border-right: 1px solid var(--dm-border); }}
+[data-testid="stSidebar"] * {{ color: var(--dm-text); }}
+.block-container {{ padding-top: 1.5rem; padding-bottom: 3rem; max-width: 1480px; }}
+h1, h2, h3 {{ font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; letter-spacing: -0.025em; color: var(--dm-text); }}
+p, label, li, [data-testid="stMarkdownContainer"] {{ color: var(--dm-text); }}
+[data-testid="stMetric"] {{ background: var(--dm-surface); border: 1px solid var(--dm-border); padding: 1rem 1.1rem; border-radius: 14px; }}
+[data-testid="stMetricValue"] {{ font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; font-weight: 700; }}
+.stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button {{
+  border-radius: 10px; font-weight: 650; border-color: var(--dm-border);
+}}
+.stButton > button[kind="primary"], [data-testid="stFormSubmitButton"] > button[kind="primary"] {{
+  background: var(--dm-primary); border-color: var(--dm-primary); color: white;
+}}
+div[data-testid="stDataFrame"], div[data-testid="stTable"] {{
+  border: 1px solid var(--dm-border); border-radius: 12px; overflow: hidden;
+}}
+div[data-testid="stFileUploader"] {{ border: 1px dashed var(--dm-border); border-radius: 12px; padding: .5rem; }}
+[data-testid="stTabs"] button[aria-selected="true"] {{ border-bottom-color: var(--dm-primary); color: var(--dm-primary); }}
+[data-testid="stAlert"] {{ border-radius: 12px; }}
+.small-muted {{ color: var(--dm-muted); font-size: .85rem; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -47,6 +76,7 @@ if "model" not in st.session_state: st.session_state.model = None
 with st.sidebar:
     st.title("📊 Data Made Simple")
     st.caption("Universal Data Intelligence")
+    st.selectbox("Appearance", list(THEMES), key="dm_theme", help="Choose a workspace colour theme.")
     from src.supabase_backend import configured, current_user, current_role, sign_out
     cloud_auth_enabled = configured()
     signed_in_user = current_user()
@@ -151,6 +181,37 @@ if page == "Executive Dashboard":
 
 elif page == "Datasets":
     st.title("Dataset Management")
+    from src.supabase_backend import configured as cloud_configured, current_user as cloud_user
+    if cloud_configured() and cloud_user():
+        with st.expander("Restore a saved cloud dataset"):
+            try:
+                from src.supabase_backend import list_datasets, restore_dataset
+                cloud_items = list_datasets()
+                if cloud_items:
+                    cloud_choice = st.selectbox(
+                        "Your private cloud datasets",
+                        cloud_items,
+                        format_func=lambda item: f'{item.get("name","Dataset")} · {item.get("row_count",0):,} rows',
+                        key="restore_cloud_dataset_choice",
+                    )
+                    if st.button("Restore selected dataset", key="restore_cloud_dataset"):
+                        with st.spinner("Restoring your private dataset..."):
+                            record, raw = restore_dataset(cloud_choice["id"])
+                            restored_file = BytesIO(raw)
+                            restored_file.name = record.get("file_name") or record.get("name") or "restored.csv"
+                            restored_df = load_dataset(restored_file)
+                            restored_key = f'{restored_file.name}:{len(raw)}'
+                            st.session_state.datasets[restored_key] = {
+                                "name": restored_file.name, "data": restored_df,
+                                "file_name": restored_file.name, "cloud_id": record["id"],
+                            }
+                            st.session_state.active_dataset = restored_key
+                            st.success(f'Restored {restored_file.name}: {len(restored_df):,} rows × {len(restored_df.columns):,} columns.')
+                            st.rerun()
+                else:
+                    st.caption("No saved cloud datasets were found for this account.")
+            except Exception as restore_error:
+                st.error(f"Could not restore cloud datasets: {restore_error}")
     uploaded = st.file_uploader("Upload CSV or Excel", type=["csv","xlsx","xls"])
     if uploaded:
         try:
@@ -447,6 +508,7 @@ elif page == "AI Assistant":
 
 elif page == "Reports & Downloads":
     st.title("Reports & Downloads")
+    st.caption("Generate export-ready analysis reports and manage saved copies in your private workspace.")
     ds = dataset_selector()
     if ds:
         report = build_report(ds["name"], ds["data"])
@@ -457,6 +519,42 @@ elif page == "Reports & Downloads":
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         c2.download_button("Download PDF report", make_pdf_bytes(ds["name"], ds["data"]),
                            file_name="data_made_simple_report.pdf", mime="application/pdf")
+        from src.supabase_backend import configured as cloud_configured, current_user as cloud_user
+        if cloud_configured() and cloud_user() and ds.get("cloud_id"):
+            with st.expander("Save report to your private workspace"):
+                report_name = st.text_input("Report name", value=f'{ds["name"]} analysis report')
+                report_description = st.text_input("Description", value="Dataset profile and descriptive statistics")
+                if st.button("Save report", type="primary"):
+                    try:
+                        from src.supabase_backend import save_report
+                        saved = save_report(report_name.strip(), report_description.strip(), report, ds["cloud_id"])
+                        st.success(f"Saved report: {saved.get('name', report_name)}")
+                    except Exception as save_error:
+                        st.error(f"Could not save report: {save_error}")
+    from src.supabase_backend import configured as cloud_configured, current_user as cloud_user
+    if cloud_configured() and cloud_user():
+        st.subheader("Saved reports")
+        try:
+            from src.supabase_backend import list_reports, delete_report
+            saved_reports = list_reports()
+            if saved_reports:
+                for item in saved_reports:
+                    with st.expander(f'{item.get("name","Untitled report")} · {item.get("status","draft")}'):
+                        st.caption(item.get("description") or "No description")
+                        st.download_button(
+                            "Download saved Markdown",
+                            (item.get("content") or "").encode("utf-8"),
+                            file_name=f'{item.get("name","report").replace(" ","_")}.md',
+                            key=f'download_saved_report_{item["id"]}',
+                        )
+                        if st.button("Delete saved report", key=f'delete_saved_report_{item["id"]}'):
+                            delete_report(item["id"])
+                            st.success("Saved report deleted.")
+                            st.rerun()
+            else:
+                st.info("No saved reports yet.")
+        except Exception as report_error:
+            st.error(f"Could not load saved reports: {report_error}")
 
 
 elif page == "Administration":
@@ -487,6 +585,10 @@ elif page == "Administration":
 
 elif page == "Settings":
     st.title("Settings")
+    st.subheader("Appearance")
+    st.write("Choose a colour palette for the workspace. The theme applies immediately to the current session.")
+    st.radio("Workspace theme", list(THEMES), horizontal=True, key="dm_theme")
+    st.caption("Available themes: Light, Dark, Forest, Ocean and Violet.")
     st.subheader("AI provider")
     st.write("Built-in local assistant: Python and pandas calculations; works without an API key.")
     st.write("Optional external provider: Abacus AI Chat Completions API for broader natural-language assistance.")
