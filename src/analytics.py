@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 
 import pandas as pd
@@ -571,6 +573,78 @@ def sort_dataset_chronologically(df, date_col=None, ascending=True):
         {"Metric": "Preservation verification", "Result": "PASSED" if verification_passed else "FAILED"},
     ])
     return sorted_df, summary
+
+def export_dataset_csv(df):
+    """Serialize a dataframe and verify the actual CSV record structure.
+
+    The check deliberately uses csv.reader rather than pandas' default CSV
+    reader because read_csv(skip_blank_lines=True) silently ignores physical
+    blank lines. Completely empty dataframe rows must still occupy a CSV
+    record and must never be silently dropped.
+    """
+    buffer = io.StringIO(newline="")
+    df.to_csv(buffer, index=False, lineterminator="\\n")
+    csv_text = buffer.getvalue()
+    records = list(csv.reader(io.StringIO(csv_text, newline="")))
+
+    expected_records = len(df) + 1  # header plus every source row
+    expected_columns = len(df.columns)
+    if not records:
+        raise ValueError("CSV export is empty; expected a header record.")
+    if len(records) != expected_records:
+        raise ValueError(
+            f"CSV export row-count mismatch: expected {len(df)} data rows, "
+            f"found {max(0, len(records) - 1)}."
+        )
+    if records[0] != [str(column) for column in df.columns]:
+        raise ValueError("CSV export column headers do not match the source dataframe.")
+    if any(len(record) != expected_columns for record in records[1:]):
+        raise ValueError("CSV export contains a malformed record with an unexpected column count.")
+
+    exported_empty_rows = sum(
+        1 for record in records[1:] if all(value == "" for value in record)
+    )
+    source_empty_rows = int(df.isna().all(axis=1).sum())
+    if exported_empty_rows != source_empty_rows:
+        raise ValueError(
+            "CSV export did not preserve completely empty rows: "
+            f"expected {source_empty_rows}, found {exported_empty_rows}."
+        )
+
+    # Independently re-import without skipping blank physical records.
+    reimported = pd.read_csv(
+        io.StringIO(csv_text),
+        skip_blank_lines=False,
+        dtype=str,
+        keep_default_na=False,
+    )
+    if reimported.shape != df.shape:
+        raise ValueError(
+            f"CSV re-import shape mismatch: expected {df.shape}, found {reimported.shape}."
+        )
+    reimported_empty_rows = int(
+        reimported.eq("").all(axis=1).sum()
+    )
+    if reimported_empty_rows != source_empty_rows:
+        raise ValueError(
+            "CSV re-import did not preserve completely empty rows: "
+            f"expected {source_empty_rows}, found {reimported_empty_rows}."
+        )
+
+    verification = {
+        "passed": True,
+        "source_rows": len(df),
+        "exported_rows": len(records) - 1,
+        "source_columns": expected_columns,
+        "exported_columns": len(records[0]),
+        "source_completely_empty_rows": source_empty_rows,
+        "exported_completely_empty_rows": exported_empty_rows,
+        "reimported_rows": len(reimported),
+        "reimported_completely_empty_rows": reimported_empty_rows,
+    }
+    return csv_text.encode("utf-8"), verification
+
+
 def _is_date_investigation_request(question):
     q = question.lower()
     # Explicit date-focused prompts only. General quality/anomaly requests
