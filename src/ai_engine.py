@@ -25,7 +25,7 @@ def _local_answer(dataset_name, df, question, reason=None):
     if reason:
         prefix += f"\n\n*External AI is unavailable ({reason}); using local analysis instead.*"
 
-    if any(term in q for term in ["column names", "list columns", "what columns", "which columns", "variables"]):
+    if any(term in q for term in ["column names", "list columns", "list the columns", "what columns", "which columns", "variables"]):
         rows = "\n".join(f"- **{column}** ({df[column].dtype})" for column in df.columns)
         return f"{prefix}\n\n**{dataset_name}: {len(df):,} rows × {len(df.columns):,} columns**\n\n{rows}"
 
