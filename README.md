@@ -21,16 +21,18 @@ streamlit run app.py
 - Regression and classification using scikit-learn with holdout evaluation
 - Exploratory linear-trend time-series baseline with CSV export (not a validated production forecasting model)
 - Predictions using fitted models
-- Optional Abacus AI chat completion integration
+- Built-in key-free local assistant for supported dataset questions, with optional Abacus AI chat completion fallback
 - Markdown, Excel and PDF report exports
 - Local SQLite metadata and query history
 - Optional Supabase email/password authentication, PostgreSQL metadata, private Storage and role-based administration
 
 ## Optional integrations
 
-### Abacus AI
+### AI assistant
 
-Set `ABACUSAI_API_KEY` in the environment or Streamlit Community Cloud Secrets. Never commit credentials. The assistant sends a compact dataset profile and a small sample, not the entire file. Do not include confidential or personal data unless your deployment and provider arrangements permit it.
+The built-in assistant works without an API key and answers supported questions using local Python and pandas calculations (including dataset dimensions, column names and types, missing values, duplicates, descriptive statistics and correlations). These local calculations do not send dataset content to an external AI provider.
+
+Optionally set `ABACUSAI_API_KEY` in the environment or Streamlit Community Cloud Secrets to enable Abacus AI for broader natural-language assistance. Never commit credentials. When enabled, the external provider receives a compact dataset profile and a small sample, not the entire file. Do not include confidential or personal data unless your deployment and provider arrangements permit it. If the external provider fails, the app falls back to supported local analysis.
 
 ### Supabase
 
