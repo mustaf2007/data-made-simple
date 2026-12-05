@@ -176,6 +176,39 @@ if page == "Executive Dashboard":
         st.dataframe(df.head(12), use_container_width=True)
         st.subheader("Data quality overview")
         st.dataframe(p["columns"], use_container_width=True, hide_index=True)
+        from src.supabase_backend import configured as cloud_configured, current_user as cloud_user
+        if cloud_configured() and cloud_user() and ds.get("cloud_id"):
+            with st.expander("Save this dashboard"):
+                dashboard_name = st.text_input("Dashboard name", value=f'{ds["name"]} overview')
+                dashboard_description = st.text_input("Dashboard description", value="Dataset overview and data-quality profile")
+                if st.button("Save dashboard", type="primary"):
+                    try:
+                        from src.supabase_backend import save_dashboard
+                        save_dashboard(
+                            dashboard_name.strip(), dashboard_description.strip(),
+                            [ds["cloud_id"]],
+                            {"view": "executive_overview", "dataset_name": ds["name"]},
+                        )
+                        st.success("Dashboard saved to your private workspace.")
+                    except Exception as dashboard_error:
+                        st.error(f"Could not save dashboard: {dashboard_error}")
+        if cloud_configured() and cloud_user():
+            with st.expander("Manage saved dashboards"):
+                try:
+                    from src.supabase_backend import list_dashboards, delete_dashboard
+                    saved_dashboards = list_dashboards()
+                    if saved_dashboards:
+                        for item in saved_dashboards:
+                            st.write(f'**{item.get("name", "Untitled dashboard")}**')
+                            st.caption(item.get("description") or "No description")
+                            if st.button("Delete dashboard", key=f'delete_dashboard_{item["id"]}'):
+                                delete_dashboard(item["id"])
+                                st.success("Dashboard deleted.")
+                                st.rerun()
+                    else:
+                        st.caption("No saved dashboards yet.")
+                except Exception as dashboard_error:
+                    st.error(f"Could not load saved dashboards: {dashboard_error}")
     else:
         st.info("Start by uploading a dataset. Data Made Simple processes files locally in this app session.")
 
@@ -587,7 +620,7 @@ elif page == "Settings":
     st.title("Settings")
     st.subheader("Appearance")
     st.write("Choose a colour palette for the workspace. The theme applies immediately to the current session.")
-    st.radio("Workspace theme", list(THEMES), horizontal=True, key="dm_theme")
+    st.write(f"Current theme: **{st.session_state.dm_theme}**. Change it anytime using the Appearance selector in the sidebar.")
     st.caption("Available themes: Light, Dark, Forest, Ocean and Violet.")
     st.subheader("AI provider")
     st.write("Built-in local assistant: Python and pandas calculations; works without an API key.")
