@@ -11,6 +11,31 @@ def _date_columns(df):
     ]
 
 
+def _primary_date_column(df):
+    """Choose the observation date before ingestion or audit timestamps."""
+    candidates = _date_columns(df)
+    if not candidates:
+        return None
+
+    def rank(column):
+        name = str(column).strip().lower().replace("_", " ")
+        if name == "date":
+            return 0
+        if name in {"trading date", "trade date", "transaction date", "observation date"}:
+            return 1
+        if "trade date" in name or "transaction date" in name or "observation date" in name:
+            return 2
+        if "date" in name:
+            return 3
+        if name in {"datetime", "timestamp"}:
+            return 4
+        if "timestamp" in name or "datetime" in name or "time" in name:
+            return 5
+        return 6
+
+    return min(candidates, key=rank)
+
+
 def _parse_dates(values):
     """Parse mixed-format date strings without silently losing later formats."""
     try:
@@ -116,8 +141,7 @@ def _anomaly_investigation(df, limit=20):
     work = df.reset_index(drop=True).copy()
     source_indices = list(df.index)
 
-    date_candidates = _date_columns(df)
-    date_col = date_candidates[0] if date_candidates else None
+    date_col = _primary_date_column(df)
     # Prefer adjusted close for return validation when available; otherwise use
     # the best available close/price field.
     price_names = {str(c).strip().lower(): c for c in df.columns}
