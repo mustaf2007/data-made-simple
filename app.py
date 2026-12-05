@@ -332,11 +332,16 @@ elif page == "AI Assistant":
     st.title("AI Data Assistant")
     ds = dataset_selector()
     if ds:
-        st.caption("The assistant receives a compact dataset profile and sample, not the full uploaded file.")
-        question = st.text_area("Ask a question about your dataset")
-        if st.button("Ask AI", type="primary", disabled=not question.strip()):
+        has_ai_key = bool(configured_secret("ABACUSAI_API_KEY"))
+        if has_ai_key:
+            st.caption("Abacus AI is enabled. The external provider receives a compact dataset profile and sample, not the full uploaded file.")
+        else:
+            st.info("Local assistant mode is active. Questions are answered with Python and pandas calculations; no API key or external AI service is required.")
+        question = st.text_area("Ask a question about your dataset",
+                                placeholder="e.g. Which columns have the most missing values?")
+        if st.button("Ask assistant", type="primary", disabled=not question.strip()):
             try:
-                with st.spinner("Contacting Abacus AI..."):
+                with st.spinner("Analyzing your dataset..."):
                     answer = ask_abacus(ds["name"], ds["data"], question)
                 st.markdown(answer)
                 save_query(ds["name"], question, answer)
@@ -345,9 +350,7 @@ elif page == "AI Assistant":
                     from src.supabase_backend import save_query as save_cloud_query
                     save_cloud_query(ds["cloud_id"], question, answer)
             except Exception as e:
-                st.error(str(e))
-        if not configured_secret("ABACUSAI_API_KEY"):
-            st.info("Configure ABACUSAI_API_KEY in Streamlit Secrets or environment variables to enable the AI assistant.")
+                st.error(f"Assistant could not complete this request: {e}")
 
 elif page == "Reports & Downloads":
     st.title("Reports & Downloads")
@@ -392,7 +395,8 @@ elif page == "Administration":
 elif page == "Settings":
     st.title("Settings")
     st.subheader("AI provider")
-    st.write("Provider: Abacus AI Chat Completions API")
+    st.write("Built-in local assistant: Python and pandas calculations; works without an API key.")
+    st.write("Optional external provider: Abacus AI Chat Completions API for broader natural-language assistance.")
     st.code("ABACUSAI_API_KEY=your_api_key", language="bash")
     st.subheader("Managed backend")
     st.write("Optional production backend: Supabase Auth + PostgreSQL + private object storage.")
