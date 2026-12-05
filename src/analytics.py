@@ -68,13 +68,13 @@ def _quality_report(df):
 def _anomaly_investigation(df, limit=20):
     """Return row-level anomaly evidence without modifying the source dataframe.
 
-    Row numbers are positional (1-based) and remain unambiguous even when the
-    dataframe has duplicate index labels. Cumulative series are deliberately
-    excluded from cross-sectional outlier ranking.
+    Row numbers are positional (1-based). Original index labels are carried
+    separately so named/duplicate indexes and columns named 'index' are safe.
+    Fully empty rows are reported separately and excluded from duplicate checks.
     """
     records = []
-    work = df.copy(deep=False).reset_index(drop=False).rename(columns={"index": "_source_index"})
-    work["_row_number"] = range(1, len(work) + 1)
+    work = df.reset_index(drop=True).copy()
+    source_indices = list(df.index)
 
     date_col = next((c for c in df.columns if str(c).strip().lower() in {"date", "datetime", "timestamp"}), None)
     price_col = next((c for c in df.columns if str(c).strip().lower() in {"price", "close", "adj close", "adj_close"}), None)
@@ -88,7 +88,7 @@ def _anomaly_investigation(df, limit=20):
         records.append({
             "Finding": category,
             "Row": int(pos + 1),
-            "Source index": str(row["_source_index"]),
+            "Source index": str(source_indices[pos]),
             "Date": "" if date_value is None or pd.isna(date_value) else str(date_value),
             "Column": str(column),
             "Value": value,
@@ -96,36 +96,43 @@ def _anomaly_investigation(df, limit=20):
             "Severity": severity,
         })
 
-    # Exact row evidence for negative volume.
+    # Empty records are not meaningful duplicates and should not inflate
+    # duplicate counts. Report their total separately with representative rows.
+    empty_mask = df.isna().all(axis=1)
+    empty_positions = [i for i, is_empty in enumerate(empty_mask.tolist()) if is_empty]
+    if empty_positions:
+        shown = empty_positions[:limit]
+        for pos in shown:
+            add("Completely empty row", pos, "Entire row", "All fields missing",
+                f"All {len(df.columns)} fields are missing. Total completely empty rows: {len(empty_positions)}. Excluded from exact-duplicate detection.",
+                "Review")
+
+    # Exact duplicates among rows containing at least one observed value.
+    nonempty_positions = [i for i, is_empty in enumerate(empty_mask.tolist()) if not is_empty]
+    if nonempty_positions:
+        nonempty = df.iloc[nonempty_positions]
+        duplicate_local = nonempty.duplicated(keep=False).tolist()
+        duplicate_positions = [pos for pos, is_duplicate in zip(nonempty_positions, duplicate_local) if is_duplicate]
+        for pos in duplicate_positions[:limit]:
+            row = work.iloc[pos]
+            record_values = {
+                str(c): (None if pd.isna(row[c]) else str(row[c]))
+                for c in df.columns
+            }
+            detail = f"Exact duplicate among non-empty records. Full record: {record_values}"
+            if date_col is not None and pd.isna(row[date_col]):
+                detail += " Date is missing."
+            add("Exact duplicate row", pos, "Entire row", "Duplicate", detail, "High")
+
+    # Negative volume is a direct integrity flag.
     if volume_col is not None:
         volume = pd.to_numeric(work[volume_col], errors="coerce")
-        for pos in (volume[volume < 0].index.tolist()):
+        for pos in volume[volume < 0].index.tolist():
             add("Negative volume", pos, volume_col, volume.iloc[pos],
                 "Negative volume is unusual; verify the original source record.", "High")
 
-    # Show up to limit rows from exact-duplicate groups, retaining full row values.
-    duplicate_mask = work[df.columns.tolist()].duplicated(keep=False)
-    for pos in work.index[duplicate_mask][:limit].tolist():
-        row = work.iloc[pos]
-        missing_date = date_col is not None and pd.isna(row[date_col])
-        record_values = {str(c): (None if pd.isna(row[c]) else str(row[c])) for c in df.columns}
-        detail = f"Exact duplicate record. Full record: {record_values}"
-        if missing_date:
-            detail += " Date is missing."
-        add("Exact duplicate row", pos, "Entire row", "Duplicate", detail, "High")
-
-    # Price level extremes are ranked within the price series only.
-    # Daily Change and daily Return are reported separately by sign.
-    if price_col is not None:
-        values = pd.to_numeric(work[price_col], errors="coerce")
-        valid = values.dropna()
-        if len(valid) >= 4:
-            median = valid.median()
-            positions = (valid - median).abs().nlargest(limit).index.tolist()
-            for pos in positions:
-                value = values.iloc[pos]
-                add("Extreme Price", pos, price_col, value,
-                    f"Price level ranked by distance from the series median ({median:.6g}); not an error by itself.")
+    # Do not rank raw price levels against a full-history median: price levels
+    # are non-stationary and can be affected by splits. Focus on daily moves.
     for col, category in ((change_col, "Extreme daily Change"), (return_col, "Extreme daily Return")):
         if col is None:
             continue
@@ -134,17 +141,18 @@ def _anomaly_investigation(df, limit=20):
             for pos in subset.abs().nlargest(max(1, limit // 2)).index.tolist():
                 value = values.iloc[pos]
                 add(category, pos, col, value,
-                    f"Among the most extreme {direction} observations in this daily series; verify against market/source context.",
+                    f"Among the most extreme {direction} observations in this daily series; statistical screening flag, not a confirmed error. Verify against market/source context.",
                     "Review")
 
-    # Independent return comparison is a screening test only. Raw-price jumps can
-    # reflect splits/corporate actions; they must not be labelled data errors.
+    # Compare raw close-to-close returns with the supplied daily-return field.
+    # This is screening only: adjusted-price definitions and corporate actions
+    # may make raw and reported returns legitimately different.
     if date_col is not None and price_col is not None and return_col is not None:
         returns = pd.DataFrame({
             "_date": pd.to_datetime(work[date_col], errors="coerce"),
             "_price": pd.to_numeric(work[price_col], errors="coerce"),
             "_existing": pd.to_numeric(work[return_col], errors="coerce"),
-            "_pos": work.index,
+            "_pos": range(len(work)),
         }).dropna(subset=["_date", "_price"]).sort_values(["_date", "_pos"])
         returns = returns.drop_duplicates(subset=["_date"], keep="last")
         returns["_calculated_pct"] = returns["_price"].pct_change() * 100
@@ -161,14 +169,14 @@ def _anomaly_investigation(df, limit=20):
                 records.append({
                     "Finding": "Return validation", "Row": None, "Source index": "—", "Date": "",
                     "Column": return_col, "Value": "No material mismatch",
-                    "Details": f"No differences above 0.05 percentage points across {len(compare)} comparable rows; scale interpreted as {scale}. This is a raw-price screening comparison.",
+                    "Details": f"No differences above 0.05 percentage points across {len(compare)} comparable rows; scale interpreted as {scale}. Raw-price screening only.",
                     "Severity": "Informational",
                 })
             else:
                 for _, item in mismatches.iterrows():
                     pos = int(item["_pos"])
                     add("Return discrepancy (screening)", pos, return_col, item["_existing"],
-                        f"Raw close-to-close return: {item['_calculated_pct']:.6g}%; existing value interpreted as {scale}: {item['_existing_pct']:.6g}%; difference {item['_error']:.6g} percentage points. Check adjusted prices, stock splits and corporate actions before concluding this is an error.",
+                        f"Raw close-to-close return: {item['_calculated_pct']:.6g}%; existing value interpreted as {scale}: {item['_existing_pct']:.6g}%; difference {item['_error']:.6g} percentage points. Check adjusted-price basis, stock splits and corporate actions before concluding this is an error.",
                         "Investigate")
 
     return pd.DataFrame(records, columns=[
