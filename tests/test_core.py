@@ -131,11 +131,11 @@ def test_normalize_preserves_categorical_columns():
 def test_comprehensive_quality_request_is_not_captured_by_missing_branch():
     from src.analytics import run_analysis
     df = pd.DataFrame({
-        "Date": pd.to_datetime(["2024-01-01", "2024-01-01", "2024-01-04", None]),
-        "Price": [10.0, -2.0, 100.0, None],
-        "CVol": [100.0, 200.0, 300.0, 400.0],
-        "High": [11.0, 1.0, 99.0, None],
-        "Low": [9.0, 2.0, 101.0, None],
+        "Date": pd.to_datetime(["2024-01-01", "2024-01-01", "2024-01-04", "2024-01-05", None]),
+        "Price": [10.0, -2.0, 100.0, 11.0, None],
+        "CVol": [100.0, 200.0, 300.0, 400.0, 500.0],
+        "High": [11.0, 1.0, 99.0, 12.0, None],
+        "Low": [9.0, 2.0, 101.0, 10.0, None],
     })
     result = run_analysis(df, "Investigate data quality, missing values, duplicates, invalid dates and outliers")
     assert "Data-quality checks completed" in result["answer"]
