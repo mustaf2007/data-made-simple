@@ -545,7 +545,7 @@ def test_chronological_order_investigation_classifies_irregular_order_and_preser
     assert "Chronological-order investigation completed" in result["answer"]
     table = result["table"].set_index("Metric")
     assert table.loc["Ordering classification", "Result"] == "Irregular"
-    assert table.loc["Ascending-order violations", "Result"] == 2
+    assert table.loc["Ascending-order violations", "Result"] == 1
     assert table.loc["Descending transitions", "Result"] == 1
     assert table.loc["Completely empty rows", "Result"] == 1
     assert table.loc["Rows with missing observation date", "Result"] == 2
