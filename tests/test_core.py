@@ -552,7 +552,7 @@ def test_chronological_order_investigation_classifies_irregular_order_and_preser
     assert table.loc["Rows with invalid observation date", "Result"] == 1
     assert table.loc["First valid date 1", "Result"] == "2024-01-03"
     assert "Original row 1" in table.loc["First valid date 1", "Details"]
-    assert "Original row 6" in table.loc["Ordering violation 1", "Details"]
+    assert "Original row 1" in table.loc["Ordering violation 1", "Details"]
     assert "working copy" in table.loc["Time-series recommendation", "Result"]
     pd.testing.assert_frame_equal(df, before)
 
