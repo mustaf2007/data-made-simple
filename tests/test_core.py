@@ -146,3 +146,44 @@ def test_comprehensive_quality_request_is_not_captured_by_missing_branch():
     assert "High below Low" in checks
     assert "IQR outliers in Price" in checks
     assert df.loc[1, "Price"] == -2.0  # diagnostics must not mutate source data
+
+
+
+def test_detailed_anomaly_prompt_returns_row_level_evidence():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", None]),
+        "Price": [100.0, 105.0, 103.0, 160.0, None],
+        "CVol": [1000.0, -5.0, 1200.0, 1300.0, None],
+        "Change": [0.0, 5.0, -2.0, 57.0, None],
+        "% Return": [None, 5.0, -1.9048, 55.3398, None],
+    })
+    before = df.copy(deep=True)
+    result = run_analysis(
+        df,
+        "Conduct a detailed investigation of anomalies. Identify exact row/date/value "
+        "of negative CVol, show examples of duplicate rows, most extreme observations, "
+        "and compare existing % Return with independently calculated daily returns."
+    )
+    assert "Detailed anomaly investigation completed" in result["answer"]
+    assert result["table"] is not None
+    findings = set(result["table"]["Finding"])
+    assert "Negative volume" in findings
+    assert "Extreme observation" in findings
+    assert "Return discrepancy" in findings
+    negative = result["table"].query("Finding == 'Negative volume'")
+    assert negative.iloc[0]["Row index"] == "1"
+    assert negative.iloc[0]["Value"] == -5.0
+    pd.testing.assert_frame_equal(df, before)
+
+
+def test_detailed_investigation_route_precedes_aggregate_quality_summary():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]),
+        "Price": [10.0, 11.0, 9.0, 12.0],
+        "CVol": [100.0, -1.0, 200.0, 300.0],
+    })
+    result = run_analysis(df, "Detailed investigation of anomalies and exact row values")
+    assert "Detailed anomaly investigation completed" in result["answer"]
+    assert "Negative volume" in set(result["table"]["Finding"])
