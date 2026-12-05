@@ -64,3 +64,32 @@ def test_load_malformed_csv_reports_skipped_rows():
     df = load_dataset(upload)
     assert len(df) == 2
     assert df.attrs.get("load_warnings")
+
+
+
+def test_ai_assistant_works_without_api_key(monkeypatch):
+    from src.ai_engine import ask_abacus
+    monkeypatch.delenv("ABACUSAI_API_KEY", raising=False)
+    df = pd.DataFrame({"revenue": [10, 20, 30], "cost": [4, 8, 12]})
+    answer = ask_abacus("sample.csv", df, "show descriptive statistics")
+    assert "Local dataset assistant" in answer
+    assert "revenue" in answer
+    assert "mean" in answer.lower()
+
+
+def test_ai_assistant_local_missing_values(monkeypatch):
+    from src.ai_engine import ask_abacus
+    monkeypatch.delenv("ABACUSAI_API_KEY", raising=False)
+    df = pd.DataFrame({"sales": [1, None, 3], "region": ["A", "B", None]})
+    answer = ask_abacus("sample.csv", df, "show missing values")
+    assert "2 missing cells" in answer
+    assert "Missing %" in answer
+
+
+def test_ai_assistant_local_dataset_columns(monkeypatch):
+    from src.ai_engine import ask_abacus
+    monkeypatch.delenv("ABACUSAI_API_KEY", raising=False)
+    df = pd.DataFrame({"sales": [1, 2], "region": ["A", "B"]})
+    answer = ask_abacus("sample.csv", df, "list the columns")
+    assert "sales" in answer
+    assert "region" in answer
