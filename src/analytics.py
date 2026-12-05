@@ -291,7 +291,13 @@ def run_analysis(df, question):
             return {"answer": "No numeric columns were detected.", "table": None, "chart": None}
         return {"answer": "Descriptive statistics for numeric variables:", "table": numeric.describe().T, "chart": None}
     if any(w in q for w in ["duplicate"]):
-        return {"answer": f"The dataset contains **{int(df.duplicated().sum()):,} duplicate rows**.", "table": None, "chart": None}
+        nonempty = df.loc[~df.isna().all(axis=1)]
+        duplicate_count = int(nonempty.duplicated().sum())
+        return {
+            "answer": f"The dataset contains **{duplicate_count:,} duplicate non-empty rows**. Completely empty rows are excluded.",
+            "table": None,
+            "chart": None,
+        }
     return {"answer": "I can calculate missing values, duplicates, descriptive statistics, numeric correlations and data-quality diagnostics (date parsing, duplicate dates, negative prices/volume, High/Low consistency and IQR outlier flags).", "table": None, "chart": None}
 
 
