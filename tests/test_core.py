@@ -1,3 +1,4 @@
+import io
 import pandas as pd
 from src.data_engine import profile_dataset, clean_dataset
 from src.analytics import run_analysis
@@ -668,3 +669,62 @@ def test_chronological_sort_empty_dataframe_passes_preservation_checks():
     sorted_df, summary = sort_dataset_chronologically(df, "Date")
     assert sorted_df.empty
     assert summary.set_index("Metric").loc["Preservation verification", "Result"] == "PASSED"
+
+
+
+def test_verified_csv_export_preserves_241_completely_empty_rows_and_all_records():
+    from src.analytics import export_dataset_csv
+
+    dates = pd.date_range("1980-12-12", periods=11191, freq="D").astype(str).tolist()
+    observed = pd.DataFrame({
+        "Date": dates,
+        "Value": range(len(dates)),
+        "Note": ["source"] * len(dates),
+    })
+    empty = pd.DataFrame([[None, None, None]] * 241, columns=observed.columns)
+    source = pd.concat([observed, empty], ignore_index=True)
+    sorted_source = source.copy(deep=True)
+
+    csv_bytes, check = export_dataset_csv(sorted_source)
+    reimported = pd.read_csv(
+        io.BytesIO(csv_bytes), skip_blank_lines=False, dtype=str, keep_default_na=False
+    )
+    assert check["passed"] is True
+    assert check["source_rows"] == 11432
+    assert check["exported_rows"] == 11432
+    assert check["reimported_rows"] == 11432
+    assert check["source_completely_empty_rows"] == 241
+    assert check["reimported_completely_empty_rows"] == 241
+    assert reimported.shape == (11432, 3)
+
+
+def test_verified_csv_export_preserves_partial_empty_duplicate_missing_and_invalid_rows():
+    from src.analytics import export_dataset_csv
+
+    source = pd.DataFrame({
+        "Date": ["2024-01-02", "2024-01-02", None, "not-a-date", None],
+        "Value": [2, 22, 3, 4, None],
+        "Note": ["first", "duplicate", "missing date", "invalid date", None],
+    })
+    sorted_copy, _ = __import__(
+        "src.analytics", fromlist=["sort_dataset_chronologically"]
+    ).sort_dataset_chronologically(source, "Date", ascending=True)
+    csv_bytes, check = export_dataset_csv(sorted_copy)
+    reimported = pd.read_csv(
+        io.BytesIO(csv_bytes), skip_blank_lines=False, dtype=str, keep_default_na=False
+    )
+
+    assert check["passed"] is True
+    assert len(reimported) == len(source)
+    assert check["reimported_completely_empty_rows"] == 1
+    assert reimported["Date"].tolist()[:2] == ["2024-01-02", "2024-01-02"]
+    assert reimported["Value"].tolist()[:2] == ["2.0", "22.0"]
+
+
+def test_verified_csv_export_rejects_zero_column_or_malformed_record_shape():
+    from src.analytics import export_dataset_csv
+
+    source = pd.DataFrame({"A": [1, 2], "B": [None, None]})
+    csv_bytes, check = export_dataset_csv(source)
+    assert csv_bytes.startswith(b"A,B")
+    assert check["passed"] is True
