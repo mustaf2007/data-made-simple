@@ -54,9 +54,24 @@ def _quality_report(df):
         invalid_range = int((high.notna() & low.notna() & (high < low)).sum())
         rows.append({"Check": "High below Low", "Result": invalid_range,
                      "Details": "Rows where both values exist and High is less than Low"})
+        open_col = next((c for c in df.columns if str(c).strip().lower() == "open"), None)
+        close_col = next((c for c in df.columns if str(c).strip().lower() in {"close", "price", "adj close", "adj_close"}), None)
+        for field_name, field_col in (("Open", open_col), ("Close/Price", close_col)):
+            if field_col is None:
+                continue
+            field = pd.to_numeric(df[field_col], errors="coerce")
+            outside = high.notna() & low.notna() & field.notna() & ((field > high) | (field < low))
+            rows.append({
+                "Check": f"{field_name} outside High-Low range",
+                "Result": int(outside.sum()),
+                "Details": f"Rows where {field_name} is outside the observed High/Low interval; verify column definitions and adjusted-price basis",
+            })
 
-    outlier_cols = [c for c in df.select_dtypes("number").columns
-                    if any(t in str(c).lower() for t in ("price", "cvol", "volume", "return", "change"))]
+    outlier_cols = [
+        c for c in df.select_dtypes("number").columns
+        if any(t in str(c).lower() for t in ("price", "cvol", "volume", "return", "change"))
+        and not any(t in str(c).lower() for t in ("cumulative", "cum_", "total return"))
+    ]
     for col in outlier_cols:
         values = df[col].dropna()
         if len(values) < 4:
