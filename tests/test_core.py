@@ -410,3 +410,30 @@ def test_return_validation_excludes_duplicate_date_even_if_one_price_is_missing(
     details = validation.iloc[0]["Details"]
     assert "1 comparable rows" in details
     assert "Excluded 2 rows on duplicate dates" in details
+
+
+
+def test_detailed_investigation_recognizes_nonstandard_date_column_names():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Trading Date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+        "Close": [100.0, 110.0, 121.0],
+        "Daily Return %": [None, 10.0, 10.0],
+    })
+    result = run_analysis(df, "Detailed investigation and return validation")
+    validation = result["table"].query("Finding == 'Return validation'")
+    assert len(validation) == 1
+    assert "2 comparable rows" in validation.iloc[0]["Details"]
+    assert "Trading Date" in validation.iloc[0]["Date"] or validation.iloc[0]["Date"] == ""
+
+
+def test_simple_duplicate_query_excludes_completely_empty_rows():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": [None, None, "2024-01-01", "2024-01-01"],
+        "Close": [None, None, 10.0, 10.0],
+        "Volume": [None, None, 100.0, 100.0],
+    })
+    result = run_analysis(df, "show duplicate rows")
+    assert "1 duplicate non-empty rows" in result["answer"]
+    assert "Completely empty rows are excluded" in result["answer"]
