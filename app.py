@@ -157,6 +157,11 @@ elif page == "Datasets":
             df = load_dataset(uploaded)
             for load_warning in df.attrs.get("load_warnings", []):
                 st.warning(load_warning)
+            conversions = df.attrs.get("type_conversion_report", [])
+            if conversions:
+                st.success(f"Automatically detected and converted {len(conversions)} date/numeric column(s).")
+                with st.expander("Review detected data types"):
+                    st.dataframe(pd.DataFrame(conversions), use_container_width=True, hide_index=True)
             dataset_id = f"{uploaded.name}:{uploaded.size}"
             st.session_state.datasets[dataset_id] = {"name": uploaded.name, "data": df, "file_name": uploaded.name}
             st.session_state.active_dataset = dataset_id
