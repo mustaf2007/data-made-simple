@@ -382,10 +382,11 @@ def _chronological_order_investigation(df, limit=10):
     })
     dates = sequence["Date"]
     previous = dates.shift(1)
-    ascending_violations = dates.lt(previous).fillna(False)
-    descending_transitions = dates.gt(previous).fillna(False)
+    # A chronological violation is a later row whose date moves backward.
+    ascending_transitions = dates.gt(previous).fillna(False)
+    descending_transitions = dates.lt(previous).fillna(False)
     equal_transitions = dates.eq(previous).fillna(False)
-    asc_count = int(ascending_violations.sum())
+    asc_count = int(ascending_transitions.sum())
     desc_count = int(descending_transitions.sum())
     equal_count = int(equal_transitions.sum())
 
@@ -394,9 +395,9 @@ def _chronological_order_investigation(df, limit=10):
     elif asc_count and desc_count:
         classification = "Irregular"
     elif asc_count:
-        classification = "Newest-to-oldest (descending)"
-    elif desc_count:
         classification = "Oldest-to-newest (ascending)"
+    elif desc_count:
+        classification = "Newest-to-oldest (descending)"
     elif equal_count:
         classification = "All dates equal"
     else:
@@ -439,7 +440,7 @@ def _chronological_order_investigation(df, limit=10):
     add_date_samples("Last valid date", sequence.tail(limit).reset_index(drop=True),
                      "Shown in original row order.")
 
-    violations = sequence.loc[ascending_violations].copy().head(limit)
+    violations = sequence.loc[descending_transitions].copy().head(limit)
     for i, item in enumerate(violations.itertuples(index=False), start=1):
         prior_pos = sequence.index[sequence["Row"] == item.Row][0] - 1
         prior = sequence.iloc[prior_pos]
