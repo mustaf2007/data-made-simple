@@ -2,7 +2,7 @@ import streamlit as st
 import pandas as pd
 import os
 from src.data_engine import load_dataset, profile_dataset, clean_dataset
-from src.analytics import run_analysis, make_chart
+from src.analytics import run_analysis, make_chart, get_date_columns, sort_dataset_chronologically
 from src.ml_engine import train_model, train_classifier, predict_one, forecast_series
 from src.ai_engine import ask_abacus
 from src.storage import save_dataset_record, list_dataset_records, save_query
@@ -215,6 +215,64 @@ elif page == "Data Analysis":
             st.markdown(result["answer"])
             if result.get("table") is not None: st.dataframe(result["table"], use_container_width=True)
             if result.get("chart") is not None: st.plotly_chart(result["chart"], use_container_width=True)
+
+        with st.expander("Chronological sorting utility"):
+            st.caption(
+                "Create a separate date-sorted copy for time-series workflows. "
+                "The active source dataset is never reordered or overwritten."
+            )
+            date_columns = get_date_columns(df)
+            if not date_columns:
+                st.info("No date or timestamp column was detected in the active dataset.")
+            else:
+                preferred_date = date_columns[0]
+                selected_date = st.selectbox(
+                    "Observation date column",
+                    date_columns,
+                    index=date_columns.index(preferred_date),
+                    key="chron_sort_date_column",
+                )
+                sort_direction = st.radio(
+                    "Sort direction",
+                    ["Oldest-to-newest", "Newest-to-oldest"],
+                    horizontal=True,
+                    key="chron_sort_direction",
+                )
+                if st.button("Create sorted working copy", type="primary", key="create_chron_sorted_copy"):
+                    try:
+                        sorted_copy, sort_summary = sort_dataset_chronologically(
+                            df,
+                            date_col=selected_date,
+                            ascending=(sort_direction == "Oldest-to-newest"),
+                        )
+                        st.session_state["chronological_sort_result"] = {
+                            "dataset_name": ds["name"],
+                            "date_column": selected_date,
+                            "direction": sort_direction,
+                            "data": sorted_copy,
+                            "summary": sort_summary,
+                        }
+                    except Exception as sort_error:
+                        st.error(f"Could not create sorted copy: {sort_error}")
+
+                sort_result = st.session_state.get("chronological_sort_result")
+                if sort_result and sort_result.get("dataset_name") == ds["name"]:
+                    st.subheader("Sorted working copy")
+                    st.dataframe(sort_result["summary"], use_container_width=True, hide_index=True)
+                    st.dataframe(sort_result["data"].head(20), use_container_width=True)
+                    csv_bytes = sort_result["data"].to_csv(index=False).encode("utf-8")
+                    st.download_button(
+                        "Download sorted dataset (CSV)",
+                        csv_bytes,
+                        file_name="data_made_simple_chronologically_sorted.csv",
+                        mime="text/csv",
+                        key="download_chron_sorted_copy",
+                    )
+                    st.caption(
+                        "The sorted copy is not automatically activated. Missing and invalid dates "
+                        "are preserved at the end; duplicate dates are retained in stable source order."
+                    )
+
         with st.expander("Descriptive statistics"):
             st.dataframe(df.describe(include="all").transpose(), use_container_width=True)
 
