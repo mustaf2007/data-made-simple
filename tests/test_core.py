@@ -439,3 +439,17 @@ def test_simple_duplicate_query_excludes_completely_empty_rows():
     result = run_analysis(df, "show duplicate rows")
     assert "1 duplicate non-empty rows" in result["answer"]
     assert "Completely empty rows are excluded" in result["answer"]
+
+
+def test_mixed_date_formats_are_parsed_without_false_invalid_flags():
+    from src.analytics import _quality_report, _parse_dates
+
+    values = pd.Series(["2024-01-01", "01/02/2024", "2024-03-01T00:00:00"])
+    parsed = _parse_dates(values)
+    assert parsed.notna().all()
+
+    report = _quality_report(pd.DataFrame({"Transaction Date": values}))
+    invalid = report.loc[report["Check"] == "Invalid Transaction Date", "Result"]
+    assert len(invalid) == 1
+    assert int(invalid.iloc[0]) == 0
+
