@@ -66,106 +66,114 @@ def _quality_report(df):
 
 
 def _anomaly_investigation(df, limit=20):
-    """Return row-level evidence for common anomalies without changing the source."""
+    """Return row-level anomaly evidence without modifying the source dataframe.
+
+    Row numbers are positional (1-based) and remain unambiguous even when the
+    dataframe has duplicate index labels. Cumulative series are deliberately
+    excluded from cross-sectional outlier ranking.
+    """
     records = []
+    work = df.copy(deep=False).reset_index(drop=False).rename(columns={"index": "_source_index"})
+    work["_row_number"] = range(1, len(work) + 1)
 
-    date_col = next((c for c in df.columns if str(c).lower() in {"date", "datetime", "timestamp"}), None)
-    price_col = next((c for c in df.columns if str(c).lower() in {"price", "close", "adj close", "adj_close"}), None)
+    date_col = next((c for c in df.columns if str(c).strip().lower() in {"date", "datetime", "timestamp"}), None)
+    price_col = next((c for c in df.columns if str(c).strip().lower() in {"price", "close", "adj close", "adj_close"}), None)
     volume_col = next((c for c in df.columns if "cvol" in str(c).lower() or "volume" in str(c).lower()), None)
+    change_col = next((c for c in df.columns if str(c).strip().lower() == "change"), None)
+    return_col = next((c for c in df.columns if str(c).strip().lower() in {"% return", "return %", "daily return %"}), None)
 
-    def add(category, idx, column, value, details, severity="Review"):
-        date_value = df.at[idx, date_col] if date_col is not None and idx in df.index else None
+    def add(category, pos, column, value, details, severity="Review"):
+        row = work.iloc[pos]
+        date_value = row[date_col] if date_col is not None else None
         records.append({
             "Finding": category,
-            "Row index": str(idx),
-            "Date": "" if pd.isna(date_value) else str(date_value),
+            "Row": int(pos + 1),
+            "Source index": str(row["_source_index"]),
+            "Date": "" if date_value is None or pd.isna(date_value) else str(date_value),
             "Column": str(column),
             "Value": value,
             "Details": details,
             "Severity": severity,
         })
 
-    # Negative volume: report exact source row and value.
+    # Exact row evidence for negative volume.
     if volume_col is not None:
-        volume = pd.to_numeric(df[volume_col], errors="coerce")
-        for idx, value in volume[volume < 0].items():
-            add("Negative volume", idx, volume_col, value,
-                "Negative volume is unusual; verify against the source record.", "High")
+        volume = pd.to_numeric(work[volume_col], errors="coerce")
+        for pos in (volume[volume < 0].index.tolist()):
+            add("Negative volume", pos, volume_col, volume.iloc[pos],
+                "Negative volume is unusual; verify the original source record.", "High")
 
-    # Exact duplicate groups: include representative rows and note missing dates.
-    duplicate_mask = df.duplicated(keep=False)
-    duplicate_rows = df.loc[duplicate_mask]
-    if not duplicate_rows.empty:
-        shown = duplicate_rows.head(limit)
-        for idx, row in shown.iterrows():
-            missing_date = date_col is not None and pd.isna(row[date_col])
-            details = "Exact duplicate row; inspect the full record before removal."
-            if missing_date:
-                details += " Date is missing, so it is excluded from parsed duplicate-date counts."
-            add("Exact duplicate row", idx, "Entire row", "Duplicate",
-                details, "High")
+    # Show up to limit rows from exact-duplicate groups, retaining full row values.
+    duplicate_mask = work[df.columns.tolist()].duplicated(keep=False)
+    for pos in work.index[duplicate_mask][:limit].tolist():
+        row = work.iloc[pos]
+        missing_date = date_col is not None and pd.isna(row[date_col])
+        record_values = {str(c): (None if pd.isna(row[c]) else str(row[c])) for c in df.columns}
+        detail = f"Exact duplicate record. Full record: {record_values}"
+        if missing_date:
+            detail += " Date is missing."
+        add("Exact duplicate row", pos, "Entire row", "Duplicate", detail, "High")
 
-    # Numeric extremes: rank by distance from the median, which is more useful
-    # than treating every IQR flag as an error.
-    candidate_cols = []
+    # Price level extremes are ranked within the price series only.
+    # Daily Change and daily Return are reported separately by sign.
     if price_col is not None:
-        candidate_cols.append(price_col)
-    candidate_cols.extend(
-        c for c in df.select_dtypes(include="number").columns
-        if c not in candidate_cols and any(t in str(c).lower() for t in ("change", "return"))
-    )
-    for col in candidate_cols:
-        values = pd.to_numeric(df[col], errors="coerce").dropna()
-        if len(values) < 4:
+        values = pd.to_numeric(work[price_col], errors="coerce")
+        valid = values.dropna()
+        if len(valid) >= 4:
+            median = valid.median()
+            positions = (valid - median).abs().nlargest(limit).index.tolist()
+            for pos in positions:
+                value = values.iloc[pos]
+                add("Extreme Price", pos, price_col, value,
+                    f"Price level ranked by distance from the series median ({median:.6g}); not an error by itself.")
+    for col, category in ((change_col, "Extreme daily Change"), (return_col, "Extreme daily Return")):
+        if col is None:
             continue
-        median = values.median()
-        extreme = (values - median).abs().nlargest(limit)
-        for idx, distance in extreme.items():
-            value = values.loc[idx]
-            add("Extreme observation", idx, col, value,
-                f"Distance from column median ({median:.6g}) is {distance:.6g}; statistical flag, not a confirmed error.")
+        values = pd.to_numeric(work[col], errors="coerce")
+        for direction, subset in (("positive", values[values > 0]), ("negative", values[values < 0])):
+            for pos in subset.abs().nlargest(max(1, limit // 2)).index.tolist():
+                value = values.iloc[pos]
+                add(category, pos, col, value,
+                    f"Among the most extreme {direction} observations in this daily series; verify against market/source context.",
+                    "Review")
 
-    # Independently calculate close-to-close simple returns and compare both
-    # percentage-point and fractional interpretations of the supplied field.
-    return_col = next((c for c in df.columns if str(c).strip().lower() in {"% return", "return %", "daily return %"}), None)
+    # Independent return comparison is a screening test only. Raw-price jumps can
+    # reflect splits/corporate actions; they must not be labelled data errors.
     if date_col is not None and price_col is not None and return_col is not None:
-        work = pd.DataFrame({
-            "_date": pd.to_datetime(df[date_col], errors="coerce"),
-            "_price": pd.to_numeric(df[price_col], errors="coerce"),
-            "_existing": pd.to_numeric(df[return_col], errors="coerce"),
-            "_row": df.index,
-        }).dropna(subset=["_date", "_price"]).sort_values("_date")
-        work = work.drop_duplicates(subset=["_date"], keep="last")
-        work["_calculated_pct"] = work["_price"].pct_change() * 100
-        compare = work.dropna(subset=["_calculated_pct", "_existing"]).copy()
+        returns = pd.DataFrame({
+            "_date": pd.to_datetime(work[date_col], errors="coerce"),
+            "_price": pd.to_numeric(work[price_col], errors="coerce"),
+            "_existing": pd.to_numeric(work[return_col], errors="coerce"),
+            "_pos": work.index,
+        }).dropna(subset=["_date", "_price"]).sort_values(["_date", "_pos"])
+        returns = returns.drop_duplicates(subset=["_date"], keep="last")
+        returns["_calculated_pct"] = returns["_price"].pct_change() * 100
+        compare = returns.dropna(subset=["_calculated_pct", "_existing"]).copy()
         if not compare.empty:
             pct_error = (compare["_existing"] - compare["_calculated_pct"]).abs()
-            fractional_error = (compare["_existing"] * 100 - compare["_calculated_pct"]).abs()
-            use_fractional = fractional_error.median() < pct_error.median()
-            compare["_error"] = fractional_error if use_fractional else pct_error
-            compare["_existing_pct"] = compare["_existing"] * (100 if use_fractional else 1)
-            compare["_scale"] = "existing return interpreted as fraction" if use_fractional else "existing return interpreted as percent"
-            mismatches = compare[compare["_error"] > 0.05]
+            fraction_error = (compare["_existing"] * 100 - compare["_calculated_pct"]).abs()
+            use_fraction = fraction_error.median() < pct_error.median()
+            compare["_existing_pct"] = compare["_existing"] * (100 if use_fraction else 1)
+            compare["_error"] = fraction_error if use_fraction else pct_error
+            scale = "fraction" if use_fraction else "percent"
+            mismatches = compare[compare["_error"] > 0.05].nlargest(limit, "_error")
             if mismatches.empty:
                 records.append({
-                    "Finding": "Return validation", "Row index": "—", "Date": "",
+                    "Finding": "Return validation", "Row": None, "Source index": "—", "Date": "",
                     "Column": return_col, "Value": "No material mismatch",
-                    "Details": f"No differences above 0.05 percentage points across {len(compare)} comparable observations; {compare['_scale'].iloc[0]}.",
+                    "Details": f"No differences above 0.05 percentage points across {len(compare)} comparable rows; scale interpreted as {scale}. This is a raw-price screening comparison.",
                     "Severity": "Informational",
                 })
             else:
-                worst = mismatches.nlargest(limit, "_error")
-                for _, item in worst.iterrows():
-                    idx = item["_row"]
-                    add("Return discrepancy", idx, return_col, item["_existing"],
-                        f"Calculated close-to-close return: {item['_calculated_pct']:.6g}%; "
-                        f"existing value interpreted as {item['_scale']}: {item['_existing_pct']:.6g}%; "
-                        f"absolute difference: {item['_error']:.6g} percentage points.", "High")
+                for _, item in mismatches.iterrows():
+                    pos = int(item["_pos"])
+                    add("Return discrepancy (screening)", pos, return_col, item["_existing"],
+                        f"Raw close-to-close return: {item['_calculated_pct']:.6g}%; existing value interpreted as {scale}: {item['_existing_pct']:.6g}%; difference {item['_error']:.6g} percentage points. Check adjusted prices, stock splits and corporate actions before concluding this is an error.",
+                        "Investigate")
 
-    result = pd.DataFrame(records, columns=[
-        "Finding", "Row index", "Date", "Column", "Value", "Details", "Severity"
+    return pd.DataFrame(records, columns=[
+        "Finding", "Row", "Source index", "Date", "Column", "Value", "Details", "Severity"
     ])
-    return result
 
 
 def _is_detailed_investigation_request(question):
