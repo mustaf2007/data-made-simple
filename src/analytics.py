@@ -583,7 +583,7 @@ def export_dataset_csv(df):
     record and must never be silently dropped.
     """
     buffer = io.StringIO(newline="")
-    df.to_csv(buffer, index=False, lineterminator="\\n", quoting=csv.QUOTE_ALL)
+    df.to_csv(buffer, index=False, lineterminator="\n", quoting=csv.QUOTE_ALL)
     csv_text = buffer.getvalue()
     records = list(csv.reader(io.StringIO(csv_text, newline="")))
 
