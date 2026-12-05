@@ -363,6 +363,112 @@ def _date_investigation(df):
     return pd.concat([summary, pd.DataFrame(gap_records)], ignore_index=True)
 
 
+
+def _chronological_order_investigation(df, limit=10):
+    """Inspect date ordering in original row order without changing the source."""
+    date_col = _primary_date_column(df)
+    if date_col is None:
+        return pd.DataFrame([{
+            "Metric": "Date column", "Result": "Not detected",
+            "Details": "No date or timestamp column was identified."
+        }])
+
+    parsed = _parse_dates(df[date_col])
+    valid_positions = [i for i, value in enumerate(parsed.tolist())
+                       if not pd.isna(value)]
+    sequence = pd.DataFrame({
+        "Row": [i + 1 for i in valid_positions],
+        "Date": [parsed.iloc[i] for i in valid_positions],
+    })
+    dates = sequence["Date"]
+    previous = dates.shift(1)
+    ascending_violations = dates.lt(previous).fillna(False)
+    descending_transitions = dates.gt(previous).fillna(False)
+    equal_transitions = dates.eq(previous).fillna(False)
+    asc_count = int(ascending_violations.sum())
+    desc_count = int(descending_transitions.sum())
+    equal_count = int(equal_transitions.sum())
+
+    if len(sequence) <= 1:
+        classification = "Insufficient observations"
+    elif asc_count and desc_count:
+        classification = "Irregular"
+    elif asc_count:
+        classification = "Newest-to-oldest (descending)"
+    elif desc_count:
+        classification = "Oldest-to-newest (ascending)"
+    elif equal_count:
+        classification = "All dates equal"
+    else:
+        classification = "No transitions to classify"
+
+    empty_rows = int(df.isna().all(axis=1).sum())
+    missing_date_rows = int(df[date_col].isna().sum())
+    invalid_date_rows = int((df[date_col].notna() & parsed.isna()).sum())
+    rows = [
+        {"Metric": "Selected observation date", "Result": str(date_col),
+         "Details": "Selected using observation-date priority rules."},
+        {"Metric": "Ordering classification", "Result": classification,
+         "Details": "Classification is based on consecutive valid dates in original row order."},
+        {"Metric": "Valid date observations", "Result": len(sequence),
+         "Details": "Invalid and missing date values are excluded from transitions."},
+        {"Metric": "Ascending-order violations", "Result": asc_count,
+         "Details": "A date is earlier than the preceding valid date."},
+        {"Metric": "Descending transitions", "Result": desc_count,
+         "Details": "A date is later than the preceding valid date."},
+        {"Metric": "Equal-date transitions", "Result": equal_count,
+         "Details": "Consecutive valid observations have the same date."},
+        {"Metric": "Completely empty rows", "Result": empty_rows,
+         "Details": "Rows with every field missing; they do not affect valid-date ordering."},
+        {"Metric": "Rows with missing observation date", "Result": missing_date_rows,
+         "Details": "These rows are ignored when comparing consecutive valid dates."},
+        {"Metric": "Rows with invalid observation date", "Result": invalid_date_rows,
+         "Details": "Non-empty date values that could not be parsed; excluded from ordering."},
+    ]
+
+    def add_date_samples(label, subset, details):
+        for i, item in subset.iterrows():
+            rows.append({
+                "Metric": f"{label} {i + 1}",
+                "Result": item["Date"].strftime("%Y-%m-%d"),
+                "Details": f"Original row {int(item['Row'])}. {details}",
+            })
+
+    add_date_samples("First valid date", sequence.head(limit),
+                     "Shown in original row order.")
+    add_date_samples("Last valid date", sequence.tail(limit).reset_index(drop=True),
+                     "Shown in original row order.")
+
+    violations = sequence.loc[ascending_violations].copy().head(limit)
+    for i, item in enumerate(violations.itertuples(index=False), start=1):
+        prior_pos = sequence.index[sequence["Row"] == item.Row][0] - 1
+        prior = sequence.iloc[prior_pos]
+        rows.append({
+            "Metric": f"Ordering violation {i}",
+            "Result": f"Row {int(item.Row)}: {item.Date.strftime('%Y-%m-%d')}",
+            "Details": (f"Earlier than preceding valid date at original row "
+                        f"{int(prior['Row'])}: {prior['Date'].strftime('%Y-%m-%d')}."),
+        })
+
+    if classification == "Newest-to-oldest (descending)":
+        recommendation = ("The sequence is consistently descending. Sorting is not required "
+                          "for order alone, but many time-series workflows expect ascending dates; "
+                          "sort a working copy oldest-to-newest before those calculations.")
+    elif classification == "Oldest-to-newest (ascending)":
+        recommendation = "The sequence is already oldest-to-newest; no chronological sorting is needed."
+    elif classification == "Irregular":
+        recommendation = ("Sort a working copy by the observation date, oldest-to-newest, before "
+                          "time-series analysis. Preserve the original dataset unchanged.")
+    else:
+        recommendation = ("Review the available date observations before time-series analysis; "
+                          "there is not enough information to recommend a reliable ordering.")
+    rows.append({
+        "Metric": "Time-series recommendation",
+        "Result": recommendation,
+        "Details": "Recommendation does not modify or reorder the active dataframe.",
+    })
+    return pd.DataFrame(rows)
+
 def _is_date_investigation_request(question):
     q = question.lower()
     # Explicit date-focused prompts only. General quality/anomaly requests
@@ -385,6 +491,18 @@ def _is_date_investigation_request(question):
     )
 
 
+
+def _is_chronological_order_request(question):
+    q = question.lower()
+    explicit = (
+        "chronological ordering", "chronological order test",
+        "ordering of the date column", "date column ordering",
+        "ascending-order violations", "descending transitions",
+        "first 10 and last 10 valid dates",
+        "classify the original row order",
+    )
+    return any(term in q for term in explicit)
+
 def _is_detailed_investigation_request(question):
     q = question.lower()
     detailed_markers = (
@@ -397,6 +515,17 @@ def _is_detailed_investigation_request(question):
 def run_analysis(df, question):
     q = question.lower()
     numeric = df.select_dtypes("number")
+
+    if _is_chronological_order_request(question):
+        table = _chronological_order_investigation(df)
+        return {
+            "answer": ("Chronological-order investigation completed on the active dataframe. "
+                       "Dates are compared in original row order; missing and invalid dates are "
+                       "excluded from transitions. Original row positions are preserved and the "
+                       "source dataframe was not modified."),
+            "table": table,
+            "chart": None,
+        }
 
     if _is_date_investigation_request(question):
         table = _date_investigation(df)
