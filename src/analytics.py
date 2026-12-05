@@ -2,6 +2,15 @@ import pandas as pd
 import plotly.express as px
 
 
+def _date_columns(df):
+    """Use consistent date-column discovery across aggregate and row-level checks."""
+    return [
+        c for c in df.columns
+        if pd.api.types.is_datetime64_any_dtype(df[c])
+        or any(token in str(c).strip().lower() for token in ("date", "time", "timestamp"))
+    ]
+
+
 def _quality_report(df):
     """Return deterministic data-quality checks without modifying the input."""
     empty_rows = int(df.isna().all(axis=1).sum())
@@ -22,8 +31,7 @@ def _quality_report(df):
         "Details": f"{duplicate_rows / max(len(nonempty), 1) * 100:.2f}% of non-empty rows",
     }]
 
-    date_cols = [c for c in df.columns if pd.api.types.is_datetime64_any_dtype(df[c])
-                 or any(token in str(c).lower() for token in ("date", "time", "timestamp"))]
+    date_cols = _date_columns(df)
     for col in date_cols:
         dates = pd.to_datetime(df[col], errors="coerce")
         invalid = int((df[col].notna() & dates.isna()).sum())
@@ -99,7 +107,8 @@ def _anomaly_investigation(df, limit=20):
     work = df.reset_index(drop=True).copy()
     source_indices = list(df.index)
 
-    date_col = next((c for c in df.columns if str(c).strip().lower() in {"date", "datetime", "timestamp"}), None)
+    date_candidates = _date_columns(df)
+    date_col = date_candidates[0] if date_candidates else None
     # Prefer adjusted close for return validation when available; otherwise use
     # the best available close/price field.
     price_names = {str(c).strip().lower(): c for c in df.columns}
