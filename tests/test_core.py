@@ -468,3 +468,16 @@ def test_detailed_investigation_prefers_trading_date_over_ingestion_timestamp():
     negative = result["table"].query("Finding == 'Negative volume'")
     assert negative.iloc[0]["Date"].startswith("2024-01-02")
 
+
+def test_date_column_discovery_does_not_misclassify_duration_fields():
+    from src.analytics import _date_columns
+
+    df = pd.DataFrame({
+        "Runtime": [12, 18],
+        "Processing Time": [3.2, 4.1],
+        "Event Timestamp": ["2024-01-01", "2024-01-02"],
+        "Trading Date": ["2024-01-01", "2024-01-02"],
+        "EventDate": ["2024-01-01", "2024-01-02"],
+    })
+    assert _date_columns(df) == ["Event Timestamp", "Trading Date", "EventDate"]
+
