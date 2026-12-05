@@ -11,6 +11,15 @@ def _date_columns(df):
     ]
 
 
+def _parse_dates(values):
+    """Parse mixed-format date strings without silently losing later formats."""
+    try:
+        return pd.to_datetime(values, errors="coerce", format="mixed")
+    except (TypeError, ValueError):
+        # Compatibility fallback for pandas versions without format='mixed'.
+        return pd.to_datetime(values, errors="coerce")
+
+
 def _quality_report(df):
     """Return deterministic data-quality checks without modifying the input."""
     empty_rows = int(df.isna().all(axis=1).sum())
@@ -33,7 +42,7 @@ def _quality_report(df):
 
     date_cols = _date_columns(df)
     for col in date_cols:
-        dates = pd.to_datetime(df[col], errors="coerce")
+        dates = _parse_dates(df[col])
         invalid = int((df[col].notna() & dates.isna()).sum())
         duplicate_dates = int(dates.dropna().duplicated().sum())
         rows.append({"Check": f"Invalid {col} values", "Result": invalid,
@@ -179,7 +188,7 @@ def _anomaly_investigation(df, limit=20):
     # exclude those intervals rather than presenting infinities as evidence.
     if date_col is not None and price_col is not None and return_col is not None:
         returns = pd.DataFrame({
-            "_date": pd.to_datetime(work[date_col], errors="coerce"),
+            "_date": _parse_dates(work[date_col]),
             "_price": pd.to_numeric(work[price_col], errors="coerce"),
             "_existing": pd.to_numeric(work[return_col], errors="coerce"),
             "_pos": range(len(work)),
