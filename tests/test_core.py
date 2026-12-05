@@ -49,7 +49,7 @@ def test_forecast_series():
 def test_load_csv_with_semicolon_delimiter():
     from io import BytesIO
     from src.data_engine import load_dataset
-    upload = BytesIO(b"name;price\\napple;2\\norange;3\\n")
+    upload = BytesIO(b"name;price\napple;2\norange;3\n")
     upload.name = "items.csv"
     df = load_dataset(upload)
     assert list(df.columns) == ["name", "price"]
@@ -59,7 +59,7 @@ def test_load_csv_with_semicolon_delimiter():
 def test_load_malformed_csv_reports_skipped_rows():
     from io import BytesIO
     from src.data_engine import load_dataset
-    upload = BytesIO(b"a,b\\n1,2\\n3,4,5\\n6,7\\n")
+    upload = BytesIO(b"a,b\n1,2\n3,4,5\n6,7\n")
     upload.name = "malformed.csv"
     df = load_dataset(upload)
     assert len(df) == 2
