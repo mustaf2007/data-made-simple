@@ -9,7 +9,7 @@ def _date_columns(df):
     date_columns = []
     for col in df.columns:
         name = str(col).strip()
-        normalized = re.sub(r"([a-z])([A-Z])", r"\\1 \\2", name).lower()
+        normalized = re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()
         # Duration/latency fields are not calendar dates, even when their
         # labels end in "time" (e.g. Processing Time or Runtime).
         duration_label = any(
