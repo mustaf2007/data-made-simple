@@ -365,9 +365,15 @@ def _date_investigation(df):
 
 def _is_date_investigation_request(question):
     q = question.lower()
-    date_terms = ("date", "timestamp", "trading day", "calendar gap", "date gap")
-    investigation_terms = ("investigat", "analy", "check", "gap", "chronolog", "earliest", "latest")
-    return any(term in q for term in date_terms) and any(term in q for term in investigation_terms)
+    # Explicit date-focused prompts only. General quality/anomaly requests
+    # often mention dates but must retain their established analysis routes.
+    explicit_date_phrases = (
+        "date-quality investigation", "date quality investigation",
+        "date investigation", "date analysis", "analyze the date column",
+        "analyse the date column", "chronological order", "largest date gaps",
+        "largest calendar gaps", "trading date gaps", "date gap analysis",
+    )
+    return any(phrase in q for phrase in explicit_date_phrases)
 
 
 def _is_detailed_investigation_request(question):
