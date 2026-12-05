@@ -220,10 +220,9 @@ def test_duplicate_evidence_includes_record_values_and_missing_date():
     })
     result = run_analysis(df, "Detailed investigation of anomalies and duplicate records")
     duplicates = result["table"].query("Finding == 'Exact duplicate row'")
-    assert len(duplicates) == 0
-    empty = result["table"].query("Finding == 'Completely empty row'")
-    assert len(empty) == 0  # these rows contain volume values, so they are not completely empty
-    assert result["table"].query("Finding == 'Negative volume'").empty
+    assert len(duplicates) == 2
+    assert "Full record" in duplicates.iloc[0]["Details"]
+    assert "Date is missing" in duplicates.iloc[0]["Details"]
 
 
 
