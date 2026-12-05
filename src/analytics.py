@@ -477,35 +477,83 @@ def get_date_columns(df):
 
 
 def sort_dataset_chronologically(df, date_col=None, ascending=True):
-    """Return a stable, separately sorted copy and an auditable summary.
+    """Return a stable sorted copy with explicit row-preservation checks.
 
-    Original date values, missing/invalid-date rows, duplicate observations and
-    source index labels are retained. Rows with unparseable dates are placed last.
+    Original values, duplicate observations, missing/invalid dates and source
+    index labels are retained. The input dataframe is never modified.
     """
     selected = date_col if date_col is not None else _primary_date_column(df)
     if selected is None or selected not in df.columns:
         raise ValueError("Select a valid observation date column before sorting.")
 
+    source_before = df.copy(deep=True)
     parsed = _parse_dates(df[selected])
     valid_count = int(parsed.notna().sum())
     missing_count = int(df[selected].isna().sum())
     invalid_count = int((df[selected].notna() & parsed.isna()).sum())
+    duplicate_count = int(parsed.dropna().duplicated().sum())
+
     work = df.copy(deep=True)
-    helper_name = "__dms_parsed_observation_date__"
-    while helper_name in work.columns:
-        helper_name += "_"
-    work[helper_name] = parsed
+    date_helper = "__dms_parsed_observation_date__"
+    while date_helper in work.columns:
+        date_helper += "_"
+    position_helper = "__dms_source_position__"
+    while position_helper in work.columns or position_helper == date_helper:
+        position_helper += "_"
+    work[date_helper] = parsed.to_numpy()
+    work[position_helper] = range(len(work))
+    sorted_work = work.sort_values(
+        date_helper,
+        ascending=bool(ascending),
+        na_position="last",
+        kind="mergesort",
+    )
+    sorted_dates = sorted_work[date_helper]
+    sorted_positions = sorted_work[position_helper].tolist()
     sorted_df = (
-        work.sort_values(
-            helper_name,
-            ascending=bool(ascending),
-            na_position="last",
-            kind="mergesort",
-        )
-        .drop(columns=[helper_name])
+        sorted_work.drop(columns=[date_helper, position_helper])
         .reset_index(drop=True)
     )
-    order_label = "Oldest-to-newest (ascending)" if ascending else "Newest-to-oldest (descending)"
+
+    rows_preserved = (
+        len(sorted_df) == len(df)
+        and sorted_positions == sorted(sorted_positions)
+    )
+    valid_dates_sorted = bool(
+        sorted_dates.dropna().is_monotonic_increasing
+        if ascending else sorted_dates.dropna().is_monotonic_decreasing
+    )
+    undated_at_end = bool(
+        sorted_dates.notna().tolist()
+        == ([True] * valid_count + [False] * (missing_count + invalid_count))
+    )
+    duplicate_order_stable = True
+    duplicate_groups = {}
+    for source_position, parsed_date in enumerate(parsed.tolist()):
+        if not pd.isna(parsed_date):
+            duplicate_groups.setdefault(parsed_date, []).append(source_position)
+    for positions in duplicate_groups.values():
+        if len(positions) > 1:
+            observed = [
+                source_position for source_position in sorted_positions
+                if source_position in set(positions)
+            ]
+            if observed != positions:
+                duplicate_order_stable = False
+                break
+    source_unchanged = df.equals(source_before)
+    verification_passed = all([
+        rows_preserved,
+        valid_dates_sorted,
+        undated_at_end,
+        duplicate_order_stable,
+        source_unchanged,
+    ])
+
+    order_label = (
+        "Oldest-to-newest (ascending)" if ascending
+        else "Newest-to-oldest (descending)"
+    )
     summary = pd.DataFrame([
         {"Metric": "Date column", "Result": str(selected)},
         {"Metric": "Sort order", "Result": order_label},
@@ -514,13 +562,15 @@ def sort_dataset_chronologically(df, date_col=None, ascending=True):
         {"Metric": "Valid date rows", "Result": valid_count},
         {"Metric": "Missing date rows", "Result": missing_count},
         {"Metric": "Invalid date rows", "Result": invalid_count},
-        {"Metric": "Duplicate valid dates", "Result": int(parsed.dropna().duplicated().sum())},
-        {"Metric": "Rows retained", "Result": len(df) == len(sorted_df)},
-        {"Metric": "Missing/invalid dates", "Result": "Retained at the end"},
-        {"Metric": "Source dataset", "Result": "Unchanged; sorted output is a separate copy"},
+        {"Metric": "Duplicate valid dates", "Result": duplicate_count},
+        {"Metric": "Rows preserved exactly", "Result": rows_preserved},
+        {"Metric": "Valid dates sorted correctly", "Result": valid_dates_sorted},
+        {"Metric": "Missing/invalid dates at end", "Result": undated_at_end},
+        {"Metric": "Duplicate-date order stable", "Result": duplicate_order_stable},
+        {"Metric": "Source dataset unchanged", "Result": source_unchanged},
+        {"Metric": "Preservation verification", "Result": "PASSED" if verification_passed else "FAILED"},
     ])
     return sorted_df, summary
-
 def _is_date_investigation_request(question):
     q = question.lower()
     # Explicit date-focused prompts only. General quality/anomaly requests
