@@ -3,6 +3,7 @@ import pandas as pd
 import os
 from io import BytesIO
 from src.data_engine import load_dataset, profile_dataset, clean_dataset
+from src.data_cleaning import apply_cleaning_plan
 from src.analytics import run_analysis, make_chart, get_date_columns, sort_dataset_chronologically, export_dataset_csv
 from src.ml_engine import train_model, train_classifier, predict_one, forecast_series
 from src.ai_engine import ask_abacus
@@ -115,7 +116,7 @@ with st.sidebar:
     elif cloud_auth_enabled:
         st.caption("Authentication required")
     pages = [
-        "Executive Dashboard", "Datasets", "Data Analysis", "Visualization",
+        "Executive Dashboard", "Datasets", "Data Cleaning Studio", "Data Analysis", "Visualization",
         "Machine Learning", "AI Assistant", "Reports & Downloads", "Settings"
     ]
     if cloud_auth_enabled and signed_in_user and current_role() == "ADMIN":
@@ -350,12 +351,87 @@ elif page == "Datasets":
                                file_name="dataset.csv", mime="text/csv")
         st.subheader("Column profile")
         st.dataframe(profile_dataset(ds["data"])["columns"], use_container_width=True, hide_index=True)
-        with st.expander("Clean dataset"):
-            drop_duplicates = st.checkbox("Remove duplicate rows")
-            drop_missing = st.checkbox("Remove rows containing missing values")
-            if st.button("Apply cleaning", type="primary"):
-                ds["data"] = clean_dataset(ds["data"], drop_duplicates, drop_missing)
-                st.success(f"Cleaning applied. Remaining rows: {len(ds['data']):,}")
+        st.info("Use **Data Cleaning Studio** for preview-first cleaning. The uploaded source remains unchanged.")
+
+elif page == "Data Cleaning Studio":
+    st.title("Data Cleaning Studio")
+    st.caption("Inspect, transform and validate a working copy. Your uploaded source dataset is never overwritten.")
+    ds = dataset_selector()
+    if ds:
+        source = ds["data"].copy(deep=True)
+        profile = profile_dataset(source)["columns"]
+        nonempty = source.loc[~source.isna().all(axis=1)]
+        duplicate_count = int(nonempty.duplicated().sum())
+        metrics = st.columns(4)
+        metrics[0].metric("Source rows", f"{len(source):,}")
+        metrics[1].metric("Columns", f"{len(source.columns):,}")
+        metrics[2].metric("Missing cells", f"{int(source.isna().sum().sum()):,}")
+        metrics[3].metric("Duplicate rows", f"{duplicate_count:,}")
+        with st.expander("Data quality profile", expanded=True):
+            st.dataframe(profile, use_container_width=True, hide_index=True)
+        st.markdown("#### Configure cleaning")
+        st.caption("Select only justified transformations. Generate a preview, inspect the audit, then create a separate cleaned dataset.")
+        with st.form("data_cleaning_studio_form"):
+            st.markdown("**1. Duplicate records**")
+            duplicate_mode = st.selectbox("Duplicate handling", ["Keep all rows", "Remove exact duplicate rows", "Remove duplicates using selected columns"])
+            duplicate_columns = st.multiselect("Columns defining a duplicate", list(source.columns), disabled=duplicate_mode != "Remove duplicates using selected columns")
+            st.markdown("**2. Missing values**")
+            missing_mode = st.selectbox("Missing-value treatment", ["Keep missing values", "Drop rows with any missing value", "Fill numeric columns with mean", "Fill numeric columns with median", "Fill columns with mode", "Fill selected columns with a constant"])
+            missing_columns = st.multiselect("Columns to fill", list(source.columns), disabled=missing_mode not in ["Fill numeric columns with mean", "Fill numeric columns with median", "Fill columns with mode", "Fill selected columns with a constant"])
+            fill_value = st.text_input("Constant replacement value", value="Unknown", disabled=missing_mode != "Fill selected columns with a constant")
+            st.markdown("**3. Text standardization**")
+            trim_text = st.checkbox("Trim leading/trailing whitespace in text columns")
+            case_mode = st.selectbox("Text case standardization", ["Keep original case", "Lowercase", "Uppercase", "Title case"])
+            st.markdown("**4. Numeric outliers**")
+            outlier_mode = st.selectbox("Outlier treatment", ["Keep all values", "Cap selected numeric columns using IQR fences"])
+            numeric_columns = list(source.select_dtypes(include="number").columns)
+            outlier_columns = st.multiselect("Numeric columns to cap", numeric_columns, disabled=outlier_mode == "Keep all values")
+            iqr_multiplier = st.number_input("IQR fence multiplier", min_value=0.5, max_value=5.0, value=1.5, step=0.5, disabled=outlier_mode == "Keep all values")
+            submitted = st.form_submit_button("Generate cleaning preview", type="primary")
+        if submitted:
+            try:
+                plan = {
+                    "duplicate_mode": duplicate_mode, "duplicate_columns": duplicate_columns,
+                    "missing_mode": missing_mode, "missing_columns": missing_columns,
+                    "fill_value": fill_value, "trim_text": trim_text, "case_mode": case_mode,
+                    "outlier_mode": outlier_mode, "outlier_columns": outlier_columns,
+                    "iqr_multiplier": iqr_multiplier,
+                }
+                cleaned_preview, audit = apply_cleaning_plan(source, plan)
+                st.session_state["dms_cleaning_preview"] = {
+                    "dataset_key": st.session_state.active_dataset, "source_name": ds["name"],
+                    "data": cleaned_preview, "audit": audit,
+                }
+            except Exception as cleaning_error:
+                st.error(f"Could not generate cleaning preview: {cleaning_error}")
+        preview = st.session_state.get("dms_cleaning_preview")
+        if preview and preview.get("dataset_key") == st.session_state.active_dataset:
+            cleaned = preview["data"]
+            st.markdown("#### Review before-and-after results")
+            before, after = st.columns(2)
+            before.metric("Rows before", f"{len(source):,}")
+            after.metric("Rows after", f"{len(cleaned):,}", delta=f"{len(cleaned)-len(source):+,}")
+            before, after = st.columns(2)
+            before.metric("Missing cells before", f"{int(source.isna().sum().sum()):,}")
+            after.metric("Missing cells after", f"{int(cleaned.isna().sum().sum()):,}")
+            if preview["audit"]:
+                st.dataframe(pd.DataFrame(preview["audit"]), use_container_width=True, hide_index=True)
+            else:
+                st.info("No cleaning operations were selected; the preview matches the source.")
+            st.caption("Preview is calculated on a copy. No source data has been changed.")
+            st.dataframe(cleaned.head(100), use_container_width=True)
+            st.download_button("Download preview as CSV", cleaned.to_csv(index=False).encode("utf-8"), file_name="cleaned_preview.csv", mime="text/csv")
+            if st.button("Create separate cleaned dataset", type="primary"):
+                base_name = f'{preview["source_name"]} · cleaned'
+                new_key = f'{base_name}:{len(cleaned)}:{len(st.session_state.datasets)}'
+                st.session_state.datasets[new_key] = {
+                    "name": base_name, "data": cleaned.copy(deep=True),
+                    "file_name": base_name, "derived_from": preview["source_name"],
+                }
+                st.session_state.active_dataset = new_key
+                st.session_state.pop("dms_cleaning_preview", None)
+                st.success("A separate cleaned dataset has been created. Your original upload remains unchanged.")
+                st.rerun()
 
 elif page == "Data Analysis":
     st.title("Data Analysis")
