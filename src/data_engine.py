@@ -93,15 +93,15 @@ def load_dataset(uploaded_file):
                 sample = raw[:65536].decode(encoding)
                 delimiter = _csv_delimiter(sample)
                 try:
-                    df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter)
+                    df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter, skip_blank_lines=False)
                 except pd.errors.ParserError:
                     try:
-                        df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter, engine="python")
+                        df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter, engine="python", skip_blank_lines=False)
                     except (pd.errors.ParserError, ValueError) as parse_error:
                         last_error = parse_error
                         skipped = []
                         df = pd.read_csv(BytesIO(raw), encoding=encoding, sep=delimiter,
-                                         engine="python", on_bad_lines=lambda row: skipped.append(row) or None)
+                                         engine="python", skip_blank_lines=False, on_bad_lines=lambda row: skipped.append(row) or None)
                         if skipped:
                             df.attrs["load_warnings"] = [
                                 f"Recovered the dataset by skipping {len(skipped)} malformed row(s). Review the original CSV."
