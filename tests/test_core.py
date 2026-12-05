@@ -475,9 +475,13 @@ def test_date_column_discovery_does_not_misclassify_duration_fields():
     df = pd.DataFrame({
         "Runtime": [12, 18],
         "Processing Time": [3.2, 4.1],
+        "ProcessingTime": [3.2, 4.1],
         "Event Timestamp": ["2024-01-01", "2024-01-02"],
         "Trading Date": ["2024-01-01", "2024-01-02"],
         "EventDate": ["2024-01-01", "2024-01-02"],
+        "EventTime": ["09:30:00", "09:31:00"],
     })
-    assert _date_columns(df) == ["Event Timestamp", "Trading Date", "EventDate"]
+    assert _date_columns(df) == [
+        "Event Timestamp", "Trading Date", "EventDate", "EventTime"
+    ]
 
