@@ -449,7 +449,7 @@ def test_mixed_date_formats_are_parsed_without_false_invalid_flags():
     assert parsed.notna().all()
 
     report = _quality_report(pd.DataFrame({"Transaction Date": values}))
-    invalid = report.loc[report["Check"] == "Invalid Transaction Date", "Result"]
+    invalid = report.loc[report["Check"] == "Invalid Transaction Date values", "Result"]
     assert len(invalid) == 1
     assert int(invalid.iloc[0]) == 0
 
