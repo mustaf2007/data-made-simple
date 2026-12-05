@@ -67,9 +67,10 @@ def _quality_report(df):
                 "Details": f"Rows where {field_name} is outside the observed High/Low interval; verify column definitions and adjusted-price basis",
             })
 
+    # Raw price levels are non-stationary; avoid one full-history IQR fence.
     outlier_cols = [
         c for c in df.select_dtypes("number").columns
-        if any(t in str(c).lower() for t in ("price", "cvol", "volume", "return", "change"))
+        if any(t in str(c).lower() for t in ("cvol", "volume", "return", "change"))
         and not any(t in str(c).lower() for t in ("cumulative", "cum_", "total return"))
     ]
     for col in outlier_cols:
@@ -98,7 +99,12 @@ def _anomaly_investigation(df, limit=20):
     source_indices = list(df.index)
 
     date_col = next((c for c in df.columns if str(c).strip().lower() in {"date", "datetime", "timestamp"}), None)
-    price_col = next((c for c in df.columns if str(c).strip().lower() in {"price", "close", "adj close", "adj_close"}), None)
+    # Prefer adjusted close for return validation when available; otherwise use
+    # the best available close/price field.
+    price_names = {str(c).strip().lower(): c for c in df.columns}
+    price_col = next((price_names[name] for name in ("adj close", "adj_close", "adjusted close",
+                                                       "adjusted_close", "close", "price")
+                      if name in price_names), None)
     volume_col = next((c for c in df.columns if "cvol" in str(c).lower() or "volume" in str(c).lower()), None)
     change_col = next((c for c in df.columns if str(c).strip().lower() == "change"), None)
     return_col = next((c for c in df.columns if str(c).strip().lower() in {"% return", "return %", "daily return %"}), None)
@@ -197,7 +203,7 @@ def _anomaly_investigation(df, limit=20):
                 for _, item in mismatches.iterrows():
                     pos = int(item["_pos"])
                     add("Return discrepancy (screening)", pos, return_col, item["_existing"],
-                        f"Raw close-to-close return: {item['_calculated_pct']:.6g}%; existing value interpreted as {scale}: {item['_existing_pct']:.6g}%; difference {item['_error']:.6g} percentage points. Check adjusted-price basis, stock splits and corporate actions before concluding this is an error.",
+                        f"Close-to-close return calculated from {price_col}: {item['_calculated_pct']:.6g}%; existing value interpreted as {scale}: {item['_existing_pct']:.6g}%; difference {item['_error']:.6g} percentage points. Check adjusted-price basis, stock splits and corporate actions before concluding this is an error.",
                         "Investigate")
 
     return pd.DataFrame(records, columns=[
@@ -224,7 +230,8 @@ def run_analysis(df, question):
         return {
             "answer": ("Detailed anomaly investigation completed using the active dataframe. "
                        "The table provides row-level evidence; extreme observations are statistical flags, "
-                       "not confirmed errors. Return comparisons use consecutive valid prices sorted by date. "
+                       "not confirmed errors. Return comparisons prefer adjusted-close data when available, "
+                       "otherwise use the available close/price field, sorted by date. "
                        "The existing return scale is inferred by comparing percentage and fractional interpretations. "
                        "The source dataframe was not modified."),
             "table": table,
