@@ -283,3 +283,22 @@ def test_quality_report_excludes_completely_empty_rows_from_duplicate_count():
     checks = result["table"].set_index("Check")
     assert checks.loc["Completely empty rows", "Result"] == 2
     assert checks.loc["Duplicate rows", "Result"] == 1
+
+
+
+def test_quality_report_excludes_cumulative_outliers_and_checks_ohlc_bounds():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.date_range("2024-01-01", periods=5),
+        "Open": [10, 11, 12, 13, 14],
+        "High": [11, 12, 13, 14, 15],
+        "Low": [9, 10, 11, 12, 13],
+        "Price": [10, 11, 12, 13, 20],
+        "Cumulative Return %": [1, 10, 100, 1000, 100000],
+    })
+    result = run_analysis(df, "show data quality report")
+    checks = set(result["table"]["Check"])
+    assert "IQR outliers in Cumulative Return %" not in checks
+    assert "Open outside High-Low range" in checks
+    assert "Close/Price outside High-Low range" in checks
+    assert result["table"].set_index("Check").loc["Close/Price outside High-Low range", "Result"] == 1
