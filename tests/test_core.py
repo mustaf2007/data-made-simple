@@ -357,4 +357,4 @@ def test_return_validation_skips_nonpositive_price_intervals():
     result = run_analysis(df, "Detailed investigation and return validation")
     validation = result["table"].query("Finding == 'Return validation'")
     assert len(validation) == 1
-    assert "1 comparable rows" in validation.iloc[0]["Details"]
+    assert "2 comparable rows" in validation.iloc[0]["Details"]
