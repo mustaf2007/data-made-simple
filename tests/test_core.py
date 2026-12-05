@@ -590,8 +590,13 @@ def test_chronological_sort_returns_separate_ascending_copy_and_preserves_source
     assert sorted_df["Date"].tolist() == ["2024-01-01", "2024-01-02", "2024-01-03"]
     assert sorted_df["Value"].tolist() == [1, 2, 3]
     assert len(sorted_df) == len(df)
-    assert summary.set_index("Metric").loc["Rows retained", "Result"] == True
-    assert "Source dataset" in set(summary["Metric"])
+    checks = summary.set_index("Metric")["Result"]
+    assert checks.loc["Rows preserved exactly"] == True
+    assert checks.loc["Valid dates sorted correctly"] == True
+    assert checks.loc["Missing/invalid dates at end"] == True
+    assert checks.loc["Duplicate-date order stable"] == True
+    assert checks.loc["Source dataset unchanged"] == True
+    assert checks.loc["Preservation verification"] == "PASSED"
     pd.testing.assert_frame_equal(df, before)
 
 
@@ -610,7 +615,14 @@ def test_chronological_sort_descending_is_stable_and_retains_missing_invalid_and
     ]
     assert summary.set_index("Metric").loc["Invalid date rows", "Result"] == 1
     assert summary.set_index("Metric").loc["Missing date rows", "Result"] == 1
-    assert summary.set_index("Metric").loc["Duplicate valid dates", "Result"] == 1
+    checks = summary.set_index("Metric")["Result"]
+    assert checks.loc["Duplicate valid dates"] == 1
+    assert checks.loc["Rows preserved exactly"] == True
+    assert checks.loc["Valid dates sorted correctly"] == True
+    assert checks.loc["Missing/invalid dates at end"] == True
+    assert checks.loc["Duplicate-date order stable"] == True
+    assert checks.loc["Source dataset unchanged"] == True
+    assert checks.loc["Preservation verification"] == "PASSED"
     pd.testing.assert_frame_equal(df, before)
 
 
@@ -623,3 +635,36 @@ def test_chronological_sort_rejects_unknown_date_column():
         assert "valid observation date column" in str(exc)
     else:
         raise AssertionError("Expected invalid date column to raise ValueError")
+
+
+def test_chronological_sort_preserves_empty_rows_and_colliding_helper_columns():
+    from src.analytics import sort_dataset_chronologically
+
+    df = pd.DataFrame({
+        "Date": ["2024-01-02", None, "2024-01-01", "bad-date"],
+        "Value": [2, None, 1, 4],
+        "__dms_parsed_observation_date__": ["keep-2", "keep-empty", "keep-1", "keep-invalid"],
+    })
+    before = df.copy(deep=True)
+    sorted_df, summary = sort_dataset_chronologically(df, "Date", ascending=True)
+
+    assert len(sorted_df) == len(df)
+    assert sorted_df["Value"].tolist()[:2] == [1, 2]
+    assert sorted_df["Value"].iloc[2:].isna().sum() == 1
+    assert sorted_df["__dms_parsed_observation_date__"].tolist() == [
+        "keep-1", "keep-2", "keep-empty", "keep-invalid"
+    ]
+    checks = summary.set_index("Metric")["Result"]
+    assert checks.loc["Rows preserved exactly"] == True
+    assert checks.loc["Missing/invalid dates at end"] == True
+    assert checks.loc["Preservation verification"] == "PASSED"
+    pd.testing.assert_frame_equal(df, before)
+
+
+def test_chronological_sort_empty_dataframe_passes_preservation_checks():
+    from src.analytics import sort_dataset_chronologically
+
+    df = pd.DataFrame({"Date": pd.Series(dtype="object"), "Value": pd.Series(dtype="float64")})
+    sorted_df, summary = sort_dataset_chronologically(df, "Date")
+    assert sorted_df.empty
+    assert summary.set_index("Metric").loc["Preservation verification", "Result"] == "PASSED"
