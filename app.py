@@ -2,7 +2,7 @@ import streamlit as st
 import pandas as pd
 import os
 from src.data_engine import load_dataset, profile_dataset, clean_dataset
-from src.analytics import run_analysis, make_chart, get_date_columns, sort_dataset_chronologically
+from src.analytics import run_analysis, make_chart, get_date_columns, sort_dataset_chronologically, export_dataset_csv
 from src.ml_engine import train_model, train_classifier, predict_one, forecast_series
 from src.ai_engine import ask_abacus
 from src.storage import save_dataset_record, list_dataset_records, save_query
@@ -258,31 +258,46 @@ elif page == "Data Analysis":
                 sort_result = st.session_state.get("chronological_sort_result")
                 if sort_result and sort_result.get("dataset_name") == ds["name"]:
                     st.subheader("Sorted working copy")
-                    st.dataframe(sort_result["summary"], use_container_width=True, hide_index=True)
-                    verification = sort_result["summary"].loc[
-                        sort_result["summary"]["Metric"] == "Preservation verification",
-                        "Result",
+                    try:
+                        csv_bytes, export_check = export_dataset_csv(sort_result["data"])
+                    except Exception as export_error:
+                        export_check = {"passed": False, "error": str(export_error)}
+                        csv_bytes = None
+
+                    display_summary = sort_result["summary"].copy()
+                    export_rows = [
+                        {"Metric": "CSV export verification", "Result": "PASSED" if export_check["passed"] else "FAILED"},
+                        {"Metric": "CSV rows after re-import", "Result": export_check.get("reimported_rows", "N/A")},
+                        {"Metric": "CSV completely empty rows after re-import", "Result": export_check.get("reimported_completely_empty_rows", "N/A")},
                     ]
-                    if not verification.empty and verification.iloc[0] == "PASSED":
+                    display_summary = pd.concat(
+                        [display_summary, pd.DataFrame(export_rows)], ignore_index=True
+                    )
+                    st.dataframe(display_summary, use_container_width=True, hide_index=True)
+
+                    memory_verification = sort_result["summary"].loc[
+                        sort_result["summary"]["Metric"] == "Preservation verification", "Result"
+                    ]
+                    memory_passed = not memory_verification.empty and memory_verification.iloc[0] == "PASSED"
+                    if memory_passed and export_check["passed"]:
                         st.success(
-                            "Preservation checks passed: all source rows are present, dates are "
-                            "ordered, undated rows are at the end, duplicate-date order is stable, "
-                            "and the source dataset is unchanged."
+                            "In-memory and CSV export checks passed. Every source row, including "
+                            "completely empty rows, was retained and independently re-imported."
+                        )
+                        st.download_button(
+                            "Download sorted dataset (CSV)",
+                            csv_bytes,
+                            file_name="data_made_simple_chronologically_sorted.csv",
+                            mime="text/csv",
+                            key="download_chron_sorted_copy",
                         )
                     else:
+                        reason = export_check.get("error", "In-memory preservation verification failed.")
                         st.error(
-                            "Preservation verification did not pass. Review the individual checks "
-                            "before using or downloading this sorted copy."
+                            "Export verification failed. The download is disabled to prevent "
+                            f"unverified data loss. Details: {reason}"
                         )
                     st.dataframe(sort_result["data"].head(20), use_container_width=True)
-                    csv_bytes = sort_result["data"].to_csv(index=False).encode("utf-8")
-                    st.download_button(
-                        "Download sorted dataset (CSV)",
-                        csv_bytes,
-                        file_name="data_made_simple_chronologically_sorted.csv",
-                        mime="text/csv",
-                        key="download_chron_sorted_copy",
-                    )
                     st.caption(
                         "The sorted copy is not automatically activated. Missing and invalid dates "
                         "are preserved at the end; duplicate dates are retained in stable source order."
