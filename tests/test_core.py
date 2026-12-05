@@ -391,3 +391,22 @@ def test_return_validation_reports_when_duplicate_dates_leave_no_comparisons():
     assert len(validation) == 1
     assert validation.iloc[0]["Value"] == "Insufficient comparable observations"
     assert "Excluded 2 rows on duplicate dates" in validation.iloc[0]["Details"]
+
+
+
+def test_return_validation_excludes_duplicate_date_even_if_one_price_is_missing():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.to_datetime([
+            "2024-01-01", "2024-01-02", "2024-01-02",
+            "2024-01-03", "2024-01-04"
+        ]),
+        "Close": [100.0, 105.0, None, 115.5, 127.05],
+        "% Return": [None, 5.0, None, 10.0, 10.0],
+    })
+    result = run_analysis(df, "Detailed investigation and return validation")
+    validation = result["table"].query("Finding == 'Return validation'")
+    assert len(validation) == 1
+    details = validation.iloc[0]["Details"]
+    assert "2 comparable rows" in details
+    assert "Excluded 2 rows on duplicate dates" in details
