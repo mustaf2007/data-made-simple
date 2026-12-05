@@ -453,3 +453,18 @@ def test_mixed_date_formats_are_parsed_without_false_invalid_flags():
     assert len(invalid) == 1
     assert int(invalid.iloc[0]) == 0
 
+
+def test_detailed_investigation_prefers_trading_date_over_ingestion_timestamp():
+    from src.analytics import run_analysis
+
+    df = pd.DataFrame({
+        "Ingestion Timestamp": pd.to_datetime(["2024-02-01", "2024-02-02", "2024-02-03"]),
+        "Trading Date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+        "Close": [100.0, 101.0, 102.0],
+        "Daily Return %": [None, 1.0, 0.99],
+        "Volume": [100.0, -5.0, 120.0],
+    })
+    result = run_analysis(df, "Detailed investigation and return validation")
+    negative = result["table"].query("Finding == 'Negative volume'")
+    assert negative.iloc[0]["Date"].startswith("2024-01-02")
+
