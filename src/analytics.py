@@ -517,7 +517,7 @@ def sort_dataset_chronologically(df, date_col=None, ascending=True):
 
     rows_preserved = (
         len(sorted_df) == len(df)
-        and sorted_positions == sorted(sorted_positions)
+        and sorted(sorted_positions) == list(range(len(df)))
     )
     valid_dates_sorted = bool(
         sorted_dates.dropna().is_monotonic_increasing
