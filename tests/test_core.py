@@ -358,3 +358,36 @@ def test_return_validation_skips_nonpositive_price_intervals():
     validation = result["table"].query("Finding == 'Return validation'")
     assert len(validation) == 1
     assert "2 comparable rows" in validation.iloc[0]["Details"]
+
+
+
+def test_return_validation_excludes_all_rows_on_duplicate_dates():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.to_datetime([
+            "2024-01-01", "2024-01-02", "2024-01-02",
+            "2024-01-03", "2024-01-04"
+        ]),
+        "Close": [100.0, 105.0, 106.0, 121.0, 133.1],
+        "% Return": [None, 5.0, 6.0, 21.0, 10.0],
+    })
+    result = run_analysis(df, "Detailed investigation and return validation")
+    validation = result["table"].query("Finding == 'Return validation'")
+    assert len(validation) == 1
+    details = validation.iloc[0]["Details"]
+    assert "2 comparable rows" in details
+    assert "Excluded 2 rows on duplicate dates" in details
+
+
+def test_return_validation_reports_when_duplicate_dates_leave_no_comparisons():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.to_datetime(["2024-01-01", "2024-01-01", "2024-01-02"]),
+        "Close": [100.0, 101.0, 110.0],
+        "% Return": [None, 1.0, 9.0],
+    })
+    result = run_analysis(df, "Detailed investigation and return validation")
+    validation = result["table"].query("Finding == 'Return validation'")
+    assert len(validation) == 1
+    assert validation.iloc[0]["Value"] == "Insufficient comparable observations"
+    assert "Excluded 2 rows on duplicate dates" in validation.iloc[0]["Details"]
