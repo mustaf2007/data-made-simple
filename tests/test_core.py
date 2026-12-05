@@ -419,12 +419,14 @@ def test_detailed_investigation_recognizes_nonstandard_date_column_names():
         "Trading Date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
         "Close": [100.0, 110.0, 121.0],
         "Daily Return %": [None, 10.0, 10.0],
+        "Volume": [100.0, -5.0, 120.0],
     })
     result = run_analysis(df, "Detailed investigation and return validation")
     validation = result["table"].query("Finding == 'Return validation'")
     assert len(validation) == 1
     assert "2 comparable rows" in validation.iloc[0]["Details"]
-    assert "Trading Date" in validation.iloc[0]["Date"] or validation.iloc[0]["Date"] == ""
+    negative = result["table"].query("Finding == 'Negative volume'")
+    assert negative.iloc[0]["Date"] == "2024-01-02"
 
 
 def test_simple_duplicate_query_excludes_completely_empty_rows():
