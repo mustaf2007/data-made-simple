@@ -1,3 +1,5 @@
+import re
+
 import pandas as pd
 import plotly.express as px
 
@@ -7,7 +9,8 @@ def _date_columns(df):
     return [
         c for c in df.columns
         if pd.api.types.is_datetime64_any_dtype(df[c])
-        or any(token in str(c).strip().lower() for token in ("date", "time", "timestamp"))
+        or re.search(r"(^|[^a-z])(date|datetime|timestamp|time)([^a-z]|$)",
+                     str(c).strip().lower()) is not None
     ]
 
 
