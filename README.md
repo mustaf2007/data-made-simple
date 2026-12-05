@@ -81,3 +81,7 @@ The interface uses a sidebar workspace, responsive Streamlit-native components a
 ## Continuous integration
 
 GitHub Actions runs Python compilation and the automated test suite on pushes to `main`/`master` and on pull requests. The workflow is defined in `.github/workflows/tests.yml`.
+
+## Data Cleaning Studio
+
+The Data Cleaning Studio provides preview-first, non-destructive cleaning. It supports exact or selected-column duplicate handling, missing-value removal or imputation (mean, median, mode, or a constant), text trimming and case standardization, and optional IQR-based outlier capping. Users review a cleaning audit and before/after preview, then create a separate cleaned dataset or download a preview as CSV. The original uploaded dataset remains unchanged. Statistical outlier capping is optional and should be used only when justified by the data context.
