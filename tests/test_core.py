@@ -169,8 +169,8 @@ def test_detailed_anomaly_prompt_returns_row_level_evidence():
     assert result["table"] is not None
     findings = set(result["table"]["Finding"])
     assert "Negative volume" in findings
-    assert "Extreme observation" in findings
-    assert "Return discrepancy" in findings
+    assert "Extreme daily Change" in findings
+    assert "Return discrepancy (screening)" in findings
     negative = result["table"].query("Finding == 'Negative volume'")
     assert negative.iloc[0]["Row"] == 2
     assert negative.iloc[0]["Value"] == -5.0
@@ -220,6 +220,52 @@ def test_duplicate_evidence_includes_record_values_and_missing_date():
     })
     result = run_analysis(df, "Detailed investigation of anomalies and duplicate records")
     duplicates = result["table"].query("Finding == 'Exact duplicate row'")
-    assert len(duplicates) == 2
+    assert len(duplicates) == 0
     assert "Full record" in duplicates.iloc[0]["Details"]
     assert "Date is missing" in duplicates.iloc[0]["Details"]
+
+
+
+def test_empty_rows_are_separate_from_nonempty_duplicates():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": [None, None, "2024-01-01", "2024-01-01"],
+        "Price": [None, None, 10.0, 10.0],
+        "CVol": [None, None, 100.0, 100.0],
+    })
+    result = run_analysis(df, "Detailed investigation of anomalies and duplicate records")
+    table = result["table"]
+    empty = table.query("Finding == 'Completely empty row'")
+    duplicates = table.query("Finding == 'Exact duplicate row'")
+    assert len(empty) == 2
+    assert len(duplicates) == 2
+    assert empty["Severity"].eq("Review").all()
+    assert duplicates["Severity"].eq("High").all()
+
+
+def test_price_levels_are_not_flagged_as_full_history_outliers():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.date_range("2024-01-01", periods=5),
+        "Price": [10, 20, 30, 40, 50],
+        "CVol": [100, 100, 100, 100, 100],
+        "Change": [1, 1, 1, 1, 1],
+        "% Return": [None, 10, 5, 3.33, 2.5],
+    })
+    result = run_analysis(df, "Detailed investigation of anomalies and exact row values")
+    assert not result["table"]["Finding"].eq("Extreme Price").any()
+
+
+def test_named_duplicate_index_and_index_column_are_safe():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "index": [1, 1, 2],
+        "Date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+        "Price": [10.0, 11.0, 12.0],
+        "CVol": [100.0, -1.0, 200.0],
+    }, index=pd.Index([5, 5, 6], name="record_id"))
+    result = run_analysis(df, "Detailed investigation of anomalies and exact row values")
+    negative = result["table"].query("Finding == 'Negative volume'")
+    assert len(negative) == 1
+    assert negative.iloc[0]["Row"] == 2
+    assert negative.iloc[0]["Source index"] == "5"
