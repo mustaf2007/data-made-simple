@@ -526,3 +526,54 @@ def test_date_investigation_prioritizes_observation_date_over_ingestion_timestam
     assert table.loc["Selected observation date", "Result"] == "Trading Date"
     assert table.loc["Chronological order", "Result"] == False
 
+
+
+
+def test_chronological_order_investigation_classifies_irregular_order_and_preserves_source():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": ["2024-01-03", None, "2024-01-02", "2024-01-04",
+                 "not-a-date", "2024-01-01", None],
+        "Value": [3, None, 2, 4, 5, 1, None],
+    }, index=[10, 11, 12, 13, 14, 15, 16])
+    before = df.copy(deep=True)
+    result = run_analysis(
+        df,
+        "Investigate chronological ordering of the Date column; show first 10 and last 10 "
+        "valid dates, ascending-order violations and descending transitions."
+    )
+    assert "Chronological-order investigation completed" in result["answer"]
+    table = result["table"].set_index("Metric")
+    assert table.loc["Ordering classification", "Result"] == "Irregular"
+    assert table.loc["Ascending-order violations", "Result"] == 2
+    assert table.loc["Descending transitions", "Result"] == 1
+    assert table.loc["Completely empty rows", "Result"] == 1
+    assert table.loc["Rows with missing observation date", "Result"] == 2
+    assert table.loc["Rows with invalid observation date", "Result"] == 1
+    assert table.loc["First valid date 1", "Result"] == "2024-01-03"
+    assert "Original row 1" in table.loc["First valid date 1", "Details"]
+    assert "Original row 6" in table.loc["Ordering violation 1", "Details"]
+    assert "working copy" in table.loc["Time-series recommendation", "Result"]
+    pd.testing.assert_frame_equal(df, before)
+
+
+def test_chronological_order_request_does_not_capture_general_date_investigation():
+    from src.analytics import _is_chronological_order_request
+    assert _is_chronological_order_request(
+        "Investigate chronological ordering of the Date column"
+    )
+    assert not _is_chronological_order_request(
+        "Perform a complete date-quality investigation: valid, missing, invalid dates and gaps"
+    )
+
+
+def test_chronological_order_detects_consistently_descending_dates():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({"Date": pd.to_datetime([
+        "2024-01-03", "2024-01-02", "2024-01-01"
+    ])})
+    result = run_analysis(df, "Investigate chronological ordering of the Date column")
+    table = result["table"].set_index("Metric")
+    assert table.loc["Ordering classification", "Result"] == "Newest-to-oldest (descending)"
+    assert table.loc["Ascending-order violations", "Result"] == 0
+    assert table.loc["Descending transitions", "Result"] == 2
