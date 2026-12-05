@@ -259,6 +259,21 @@ elif page == "Data Analysis":
                 if sort_result and sort_result.get("dataset_name") == ds["name"]:
                     st.subheader("Sorted working copy")
                     st.dataframe(sort_result["summary"], use_container_width=True, hide_index=True)
+                    verification = sort_result["summary"].loc[
+                        sort_result["summary"]["Metric"] == "Preservation verification",
+                        "Result",
+                    ]
+                    if not verification.empty and verification.iloc[0] == "PASSED":
+                        st.success(
+                            "Preservation checks passed: all source rows are present, dates are "
+                            "ordered, undated rows are at the end, duplicate-date order is stable, "
+                            "and the source dataset is unchanged."
+                        )
+                    else:
+                        st.error(
+                            "Preservation verification did not pass. Review the individual checks "
+                            "before using or downloading this sorted copy."
+                        )
                     st.dataframe(sort_result["data"].head(20), use_container_width=True)
                     csv_bytes = sort_result["data"].to_csv(index=False).encode("utf-8")
                     st.download_button(
