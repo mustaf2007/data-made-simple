@@ -144,7 +144,7 @@ def test_comprehensive_quality_request_is_not_captured_by_missing_branch():
     assert "Duplicate Date values" in checks
     assert "Negative values in Price" in checks
     assert "High below Low" in checks
-    assert "IQR outliers in Price" in checks
+    assert "IQR outliers in Price" not in checks
     assert df.loc[1, "Price"] == -2.0  # diagnostics must not mutate source data
 
 
@@ -302,3 +302,30 @@ def test_quality_report_excludes_cumulative_outliers_and_checks_ohlc_bounds():
     assert "Open outside High-Low range" in checks
     assert "Close/Price outside High-Low range" in checks
     assert result["table"].set_index("Check").loc["Close/Price outside High-Low range", "Result"] == 1
+
+
+def test_return_validation_prefers_adjusted_close():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+        "Close": [100.0, 50.0, 55.0],
+        "Adj Close": [50.0, 50.5, 55.55],
+        "% Return": [None, 1.0, 10.0],
+    })
+    result = run_analysis(df, "Detailed investigation of anomalies and compare existing returns")
+    validation = result["table"]
+    assert not validation["Finding"].eq("Return discrepancy (screening)").any()
+    assert validation["Finding"].eq("Return validation").any()
+
+
+def test_quality_report_does_not_iqr_flag_nonstationary_price_levels():
+    from src.analytics import run_analysis
+    df = pd.DataFrame({
+        "Price": [10, 20, 30, 40, 50, 60, 70, 80],
+        "Change": [1, 1, 1, 1, 1, 1, 1, 1],
+        "CVol": [100, 110, 105, 120, 115, 130, 125, 140],
+    })
+    result = run_analysis(df, "show data quality report")
+    checks = set(result["table"]["Check"])
+    assert "IQR outliers in Price" not in checks
+    assert "IQR outliers in Change" in checks
