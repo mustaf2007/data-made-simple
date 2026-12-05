@@ -180,7 +180,10 @@ def _anomaly_investigation(df, limit=20):
         # one of its price values is missing.
         duplicate_date_mask = returns["_date"].duplicated(keep=False)
         duplicate_date_rows_excluded = int(duplicate_date_mask.sum())
-        returns = returns.loc[~duplicate_date_mask].dropna(subset=["_price"]).copy()
+        # Keep missing-price dates in the sequence: dropping them first would
+        # bridge across a missing observation and compare a multi-period move
+        # with a single-period reported return.
+        returns = returns.loc[~duplicate_date_mask].copy()
         returns["_calculated_pct"] = returns["_price"].pct_change(fill_method=None) * 100
         returns.loc[returns["_price"].shift(1) <= 0, "_calculated_pct"] = float("nan")
         compare = returns.dropna(subset=["_calculated_pct", "_existing"]).copy()
