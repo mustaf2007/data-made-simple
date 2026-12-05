@@ -117,6 +117,83 @@ def save_query(dataset_id, question, answer):
         "question_text": question, "answer_text": answer
     }).execute()
 
+
+def restore_dataset(dataset_id):
+    """Restore one private dataset file belonging to the current user."""
+    user = current_user()
+    if not user:
+        raise RuntimeError("Sign in before restoring cloud datasets.")
+    record = client().table("datasets").select("*").eq(
+        "id", dataset_id
+    ).eq("user_id", user["id"]).single().execute().data
+    if not record:
+        raise RuntimeError("The requested dataset was not found.")
+    raw_bytes = client().storage.from_("data-made-simple-datasets").download(
+        record["storage_path"]
+    )
+    return record, raw_bytes
+
+
+def save_report(name, description, content, dataset_id=None):
+    user = current_user()
+    if not user:
+        raise RuntimeError("Sign in before saving reports.")
+    payload = {
+        "user_id": user["id"], "name": name, "description": description,
+        "content": content, "dataset_id": dataset_id, "status": "generated",
+    }
+    result = client().table("reports").insert(payload).execute()
+    return result.data[0] if result.data else payload
+
+
+def list_reports():
+    user = current_user()
+    if not user:
+        return []
+    return client().table("reports").select(
+        "id,name,description,status,dataset_id,created_at,content"
+    ).eq("user_id", user["id"]).order("created_at", desc=True).execute().data or []
+
+
+def delete_report(report_id):
+    user = current_user()
+    if not user:
+        raise RuntimeError("Sign in before deleting reports.")
+    return client().table("reports").delete().eq(
+        "id", report_id
+    ).eq("user_id", user["id"]).execute()
+
+
+def save_dashboard(name, description, dataset_ids, config):
+    user = current_user()
+    if not user:
+        raise RuntimeError("Sign in before saving dashboards.")
+    payload = {
+        "user_id": user["id"], "name": name, "description": description,
+        "dataset_ids": dataset_ids, "config": json_safe(config),
+    }
+    result = client().table("dashboards").insert(payload).execute()
+    return result.data[0] if result.data else payload
+
+
+def list_dashboards():
+    user = current_user()
+    if not user:
+        return []
+    return client().table("dashboards").select(
+        "id,name,description,dataset_ids,config,created_at"
+    ).eq("user_id", user["id"]).order("created_at", desc=True).execute().data or []
+
+
+def delete_dashboard(dashboard_id):
+    user = current_user()
+    if not user:
+        raise RuntimeError("Sign in before deleting dashboards.")
+    return client().table("dashboards").delete().eq(
+        "id", dashboard_id
+    ).eq("user_id", user["id"]).execute()
+
+
 def list_users_admin():
     if current_role() != "ADMIN":
         raise PermissionError("Administrator role required.")
