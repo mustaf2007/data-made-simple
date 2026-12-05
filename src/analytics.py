@@ -208,7 +208,7 @@ def _anomaly_investigation(df, limit=20):
                 records.append({
                     "Finding": "Return validation", "Row": None, "Source index": "—", "Date": "",
                     "Column": return_col, "Value": "No material mismatch",
-                    "Details": f"No differences above 0.05 percentage points across {len(compare)} comparable rows; scale interpreted as {scale}. Calculated from {price_col}; screening only.",
+                    "Details": f"No differences above 0.05 percentage points across {len(compare)} comparable rows; scale interpreted as {scale}. Calculated from {price_col}; screening only.{exclusion_note}",
                     "Severity": "Informational",
                 })
             else:
