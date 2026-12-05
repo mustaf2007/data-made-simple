@@ -8,7 +8,7 @@ import pandas as pd
 def _csv_delimiter(sample: str) -> str:
     """Infer a common CSV delimiter, defaulting to comma when uncertain."""
     try:
-        return csv.Sniffer().sniff(sample, delimiters=",\\t;|").delimiter
+        return csv.Sniffer().sniff(sample, delimiters=",\t;|").delimiter
     except csv.Error:
         return ","
 
@@ -17,7 +17,7 @@ def _parse_localized_number(value):
     """Parse common decimal-comma and thousands-separated numeric strings."""
     if pd.isna(value):
         return float("nan")
-    text = str(value).strip().replace("\\u00a0", "").replace(" ", "")
+    text = str(value).strip().replace("\u00a0", "").replace(" ", "")
     if not text:
         return float("nan")
     # Remove common display-only symbols while retaining sign and separators.
