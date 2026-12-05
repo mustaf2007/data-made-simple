@@ -62,7 +62,7 @@ def test_load_csv_preserves_completely_blank_source_records():
     from io import BytesIO
     from src.data_engine import load_dataset
 
-    upload = BytesIO(b"Date,Value\\n2024-01-02,2\\n\\n2024-01-01,1\\n")
+    upload = BytesIO(b"Date,Value\n2024-01-02,2\n\n2024-01-01,1\n")
     upload.name = "with_blank_record.csv"
     df = load_dataset(upload)
 
