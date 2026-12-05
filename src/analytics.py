@@ -470,6 +470,57 @@ def _chronological_order_investigation(df, limit=10):
     })
     return pd.DataFrame(rows)
 
+
+def get_date_columns(df):
+    """Return columns recognized as date/time fields for user-facing controls."""
+    return _date_columns(df)
+
+
+def sort_dataset_chronologically(df, date_col=None, ascending=True):
+    """Return a stable, separately sorted copy and an auditable summary.
+
+    Original date values, missing/invalid-date rows, duplicate observations and
+    source index labels are retained. Rows with unparseable dates are placed last.
+    """
+    selected = date_col if date_col is not None else _primary_date_column(df)
+    if selected is None or selected not in df.columns:
+        raise ValueError("Select a valid observation date column before sorting.")
+
+    parsed = _parse_dates(df[selected])
+    valid_count = int(parsed.notna().sum())
+    missing_count = int(df[selected].isna().sum())
+    invalid_count = int((df[selected].notna() & parsed.isna()).sum())
+    work = df.copy(deep=True)
+    helper_name = "__dms_parsed_observation_date__"
+    while helper_name in work.columns:
+        helper_name += "_"
+    work[helper_name] = parsed
+    sorted_df = (
+        work.sort_values(
+            helper_name,
+            ascending=bool(ascending),
+            na_position="last",
+            kind="mergesort",
+        )
+        .drop(columns=[helper_name])
+        .reset_index(drop=True)
+    )
+    order_label = "Oldest-to-newest (ascending)" if ascending else "Newest-to-oldest (descending)"
+    summary = pd.DataFrame([
+        {"Metric": "Date column", "Result": str(selected)},
+        {"Metric": "Sort order", "Result": order_label},
+        {"Metric": "Rows before sorting", "Result": len(df)},
+        {"Metric": "Rows after sorting", "Result": len(sorted_df)},
+        {"Metric": "Valid date rows", "Result": valid_count},
+        {"Metric": "Missing date rows", "Result": missing_count},
+        {"Metric": "Invalid date rows", "Result": invalid_count},
+        {"Metric": "Duplicate valid dates", "Result": int(parsed.dropna().duplicated().sum())},
+        {"Metric": "Rows retained", "Result": len(df) == len(sorted_df)},
+        {"Metric": "Missing/invalid dates", "Result": "Retained at the end"},
+        {"Metric": "Source dataset", "Result": "Unchanged; sorted output is a separate copy"},
+    ])
+    return sorted_df, summary
+
 def _is_date_investigation_request(question):
     q = question.lower()
     # Explicit date-focused prompts only. General quality/anomaly requests
