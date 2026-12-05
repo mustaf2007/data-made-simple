@@ -352,12 +352,15 @@ def _date_investigation(df):
         gap_table = pd.DataFrame(columns=[
             "Start date", "End date", "Calendar days", "Weekdays between", "Interpretation"
         ])
-    # Return a single table with explicit section rows so the assistant can render it.
-    gap_section = pd.DataFrame([{
-        "Metric": "Five largest calendar gaps", "Result": "See gap details below",
-        "Details": "Weekday counts are candidates only; no exchange holiday calendar is applied."
-    }])
-    return summary, gap_table
+    # Keep all findings in one table because the local assistant renders one result table.
+    gap_records = [{
+        "Metric": f"Gap {i + 1}",
+        "Result": f"{int(row['Calendar days'])} calendar days",
+        "Details": (f"{row['Start date'].date()} to {row['End date'].date()}; "
+                    f"{int(row['Weekdays between'])} weekdays between; "
+                    "exchange holidays are not verified.")
+    } for i, row in gap_table.iterrows()]
+    return pd.concat([summary, pd.DataFrame(gap_records)], ignore_index=True)
 
 
 def _is_date_investigation_request(question):
@@ -381,15 +384,14 @@ def run_analysis(df, question):
     numeric = df.select_dtypes("number")
 
     if _is_date_investigation_request(question):
-        summary, gaps = _date_investigation(df)
+        table = _date_investigation(df)
         return {
             "answer": ("Date investigation completed on the active dataframe. The largest gaps are calendar intervals, "
                        "not confirmed missing trading sessions. Weekday counts are candidates only; exchange holidays "
                        "have not been checked. Missing dates are ignored for chronological-order assessment. "
                        "The source dataframe was not modified."),
-            "table": summary,
+            "table": table,
             "chart": None,
-            "date_gaps": gaps,
         }
 
     if _is_detailed_investigation_request(question):
