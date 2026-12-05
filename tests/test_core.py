@@ -156,7 +156,7 @@ def test_detailed_anomaly_prompt_returns_row_level_evidence():
         "Price": [100.0, 105.0, 103.0, 160.0, None],
         "CVol": [1000.0, -5.0, 1200.0, 1300.0, None],
         "Change": [0.0, 5.0, -2.0, 57.0, None],
-        "% Return": [None, 5.0, -1.9048, 55.3398, None],
+        "% Return": [None, 7.0, -1.9048, 55.3398, None],
     })
     before = df.copy(deep=True)
     result = run_analysis(
