@@ -22,7 +22,10 @@ def _date_columns(df):
         ) is not None or re.search(
             r"(?<=[a-z])(Date|Datetime|Timestamp)(?=$|[^A-Za-z])", name
         ) is not None
-        has_time_token = re.search(r"(?i)(^|[^a-z])time([^a-z]|$)", name) is not None
+        has_time_token = (
+            re.search(r"(?i)(^|[^a-z])time([^a-z]|$)", name) is not None
+            or re.search(r"(?<=[a-z])Time(?=$|[^A-Za-z])", name) is not None
+        )
         if (pd.api.types.is_datetime64_any_dtype(df[col])
                 or has_date_token
                 or (has_time_token and not duration_label)):
